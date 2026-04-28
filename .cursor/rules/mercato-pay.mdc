@@ -1,0 +1,25 @@
+---
+description: Mercato Pay repository rules
+globs:
+  - "**/*.ts"
+  - "**/*.tsx"
+  - "**/*.md"
+alwaysApply: true
+---
+
+# Mercato Pay Cursor Rules
+
+Read `CURRICULUM.md` and `AGENTS.md` before non-trivial edits.
+
+Also inspect `PROJECT_STATE.md` and relevant files from `.ai/shared/*` when needed.
+
+## Rules
+
+- If the task is day-based, use the exact Build Delta from `CURRICULUM.md`.
+- Stay grounded in the current repository state.
+- Do not assume `apps/mercato-web` or `packages/shared` already exist.
+- Use TypeScript strict patterns.
+- Avoid `any`.
+- Validate input boundaries.
+- Keep handlers thin and move logic outward as the app grows.
+- Keep documentation honest.
