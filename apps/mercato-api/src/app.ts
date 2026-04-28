@@ -1,20 +1,16 @@
-import express, { type Express, type Request, type Response } from 'express';
+import express, { type Express } from "express";
 
-import { requestLogger } from './middleware/requestLogger';
+import { requestLogger } from "./middleware/requestLogger";
+import { healthRouter } from "./routes/health";
 
 export function createApp(): Express {
-  const app = express();
+	const app = express();
 
-  app.use(express.json());
+	app.use(express.json());
 
-  app.use(requestLogger);
+	app.use(requestLogger);
 
-  app.get('/health', (_req: Request, res: Response) => {
-    res.status(200).json({
-      status: 'ok',
-      uptime: process.uptime(),
-    });
-  });
+	app.use(healthRouter);
 
-  return app;
+	return app;
 }
