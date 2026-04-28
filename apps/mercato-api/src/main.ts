@@ -1,16 +1,9 @@
 import { createServer } from 'node:http';
 import process from 'node:process';
-import pino from 'pino';
 
 import { createApp } from './app';
 import { env } from './config/env';
-
-const logger = pino({
-  level: env.LOG_LEVEL,
-  base: {
-    service: 'mercato-api',
-  },
-});
+import { logger } from './config/logger';
 
 const app = createApp();
 const server = createServer(app);
