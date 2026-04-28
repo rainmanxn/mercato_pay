@@ -6,7 +6,10 @@ import { createApp } from './app';
 import { env } from './config/env';
 
 const logger = pino({
-  level: env.NODE_ENV === 'production' ? 'info' : 'debug',
+  level: env.LOG_LEVEL,
+  base: {
+    service: 'mercato-api',
+  },
 });
 
 const app = createApp();
