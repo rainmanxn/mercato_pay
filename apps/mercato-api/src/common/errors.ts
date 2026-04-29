@@ -11,31 +11,31 @@ export abstract class AppError extends Error {
 }
 
 export class ValidationError extends AppError {
-	constructor(message = "Validation failed", details?: unknown) {
-		super(422, "VALIDATION_ERROR", message, details);
+	constructor(message = 'Validation failed', details?: unknown) {
+		super(422, 'VALIDATION_ERROR', message, details);
 	}
 }
 
 export class UnauthorizedError extends AppError {
-	constructor(message = "Unauthorized", details?: unknown) {
-		super(401, "UNAUTHORIZED", message, details);
+	constructor(message = 'Unauthorized', details?: unknown) {
+		super(401, 'UNAUTHORIZED', message, details);
 	}
 }
 
 export class ForbiddenError extends AppError {
-	constructor(message = "Forbidden", details?: unknown) {
-		super(403, "FORBIDDEN", message, details);
+	constructor(message = 'Forbidden', details?: unknown) {
+		super(403, 'FORBIDDEN', message, details);
 	}
 }
 
 export class NotFoundError extends AppError {
-	constructor(message = "Resource not found", details?: unknown) {
-		super(404, "NOT_FOUND", message, details);
+	constructor(message = 'Resource not found', details?: unknown) {
+		super(404, 'NOT_FOUND', message, details);
 	}
 }
 
 export class ConflictError extends AppError {
-	constructor(message = "Conflict", details?: unknown) {
-		super(409, "CONFLICT", message, details);
+	constructor(message = 'Conflict', details?: unknown) {
+		super(409, 'CONFLICT', message, details);
 	}
 }

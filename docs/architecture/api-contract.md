@@ -49,3 +49,10 @@ Controllers keep request handler logic close to the feature.
 Services, schemas, repositories, and tests are added inside the same feature folder when needed.
 
 Cross-cutting middleware, config, runtime state, and operational health endpoints stay outside `modules/`.
+
+## Temporary Debug Route Policy
+
+During Day 2, `GET /api/v1/debug/errors/:type` may be used temporarily to verify the error contract.
+
+After verification, the route must be removed from `app.ts` and from runtime code.
+It is not part of the permanent public API.

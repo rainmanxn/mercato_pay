@@ -1,9 +1,9 @@
-import { type Request, type Response, Router } from "express";
-import { getServiceReadiness } from "../runtime/readiness";
+import { type Request, type Response, Router } from 'express';
+import { getServiceReadiness } from '../runtime/readiness';
 
 export const healthRouter = Router();
 
-type DependencyStatus = "ok" | "failed";
+type DependencyStatus = 'ok' | 'failed';
 
 type DependencyCheck = {
 	status: DependencyStatus;
@@ -12,7 +12,7 @@ type DependencyCheck = {
 };
 
 type ReadyResponse = {
-	status: "ready" | "not_ready";
+	status: 'ready' | 'not_ready';
 	checks: {
 		db: DependencyCheck;
 		redis: DependencyCheck;
@@ -21,17 +21,17 @@ type ReadyResponse = {
 
 const READY_CHECK_TIMEOUT_MS = 2_000;
 
-healthRouter.get("/health", (_req: Request, res: Response) => {
+healthRouter.get('/health', (_req: Request, res: Response) => {
 	res.status(200).json({
-		status: "ok",
+		status: 'ok',
 		uptime: process.uptime(),
 	});
 });
 
-healthRouter.get("/ready", async (_req: Request, res: Response) => {
+healthRouter.get('/ready', async (_req: Request, res: Response) => {
 	const [dbResult, redisResult] = await Promise.allSettled([
-		runCheckWithTimeout("db", checkDb),
-		runCheckWithTimeout("redis", checkRedis),
+		runCheckWithTimeout('db', checkDb),
+		runCheckWithTimeout('redis', checkRedis),
 	]);
 
 	const checks = {
@@ -41,11 +41,11 @@ healthRouter.get("/ready", async (_req: Request, res: Response) => {
 
 	const isReady =
 		getServiceReadiness() &&
-		checks.db.status === "ok" &&
-		checks.redis.status === "ok";
+		checks.db.status === 'ok' &&
+		checks.redis.status === 'ok';
 
 	const response: ReadyResponse = {
-		status: isReady ? "ready" : "not_ready",
+		status: isReady ? 'ready' : 'not_ready',
 		checks,
 	};
 
@@ -73,7 +73,7 @@ async function runCheckWithTimeout(
 	await Promise.race([check(), timeoutAfter(READY_CHECK_TIMEOUT_MS, name)]);
 
 	return {
-		status: "ok",
+		status: 'ok',
 		durationMs: Date.now() - startedAt,
 	};
 }
@@ -81,17 +81,17 @@ async function runCheckWithTimeout(
 function normalizeCheckResult(
 	result: PromiseSettledResult<DependencyCheck>,
 ): DependencyCheck {
-	if (result.status === "fulfilled") {
+	if (result.status === 'fulfilled') {
 		return result.value;
 	}
 
 	return {
-		status: "failed",
+		status: 'failed',
 		durationMs: READY_CHECK_TIMEOUT_MS,
 		error:
 			result.reason instanceof Error
 				? result.reason.message
-				: "Unknown readiness check error",
+				: 'Unknown readiness check error',
 	};
 }
 

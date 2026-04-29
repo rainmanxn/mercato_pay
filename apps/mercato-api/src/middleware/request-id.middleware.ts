@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
-import type { NextFunction, Request, Response } from "express";
+import { randomUUID } from 'node:crypto';
+import type { NextFunction, Request, Response } from 'express';
 
 function getHeaderRequestId(value?: string | string[]): string | null {
-	if (typeof value === "string") {
+	if (typeof value === 'string') {
 		const trimmed = value.trim();
 		return trimmed.length > 0 ? trimmed : null;
 	}
@@ -21,11 +21,11 @@ export function requestIdMiddleware(
 	next: NextFunction,
 ): void {
 	const requestId =
-		getHeaderRequestId(req.headers["x-request-id"]) ?? randomUUID();
+		getHeaderRequestId(req.headers['x-request-id']) ?? randomUUID();
 
 	req.id = requestId;
 	res.locals.requestId = requestId;
-	res.setHeader("x-request-id", requestId);
+	res.setHeader('x-request-id', requestId);
 
 	next();
 }

@@ -1,13 +1,13 @@
-import type { NextFunction, Request, Response } from "express";
+import type { NextFunction, Request, Response } from 'express';
 
-import { logger } from "../config/logger";
+import { logger } from '../config/logger';
 
-type RequestLogLevel = "info" | "warn" | "error";
+type RequestLogLevel = 'info' | 'warn' | 'error';
 
 function getRequestLogLevel(statusCode: number): RequestLogLevel {
-	if (statusCode >= 500) return "error";
-	if (statusCode >= 400) return "warn";
-	return "info";
+	if (statusCode >= 500) return 'error';
+	if (statusCode >= 400) return 'warn';
+	return 'info';
 }
 
 export function requestLogger(
@@ -24,10 +24,10 @@ export function requestLogger(
 			method: req.method,
 			url: req.originalUrl,
 		},
-		"request started",
+		'request started',
 	);
 
-	res.on("finish", () => {
+	res.on('finish', () => {
 		const durationMs = Date.now() - startedAt;
 		const level = getRequestLogLevel(res.statusCode);
 
@@ -39,7 +39,7 @@ export function requestLogger(
 				statusCode: res.statusCode,
 				durationMs,
 			},
-			"request completed",
+			'request completed',
 		);
 	});
 

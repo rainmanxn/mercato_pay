@@ -5,9 +5,8 @@ Update this file when the repository state materially changes.
 ## Current status
 
 - Project: Mercato Pay
-- Phase: API bootstrap
+- Active phase: Day 2 HTTP contract
 - Branch: `main`
-- Git history: repository initialized, no commits yet
 - Canonical roadmap: `CURRICULUM.md`
 - Active app: `apps/mercato-api`
 - Planned apps: `apps/mercato-web`, `packages/shared`
@@ -18,22 +17,38 @@ Update this file when the repository state materially changes.
 apps/mercato-api/src/app.ts
 apps/mercato-api/src/main.ts
 apps/mercato-api/src/config/env.ts
+apps/mercato-api/src/config/logger.ts
+apps/mercato-api/src/middleware/request-id.middleware.ts
+apps/mercato-api/src/middleware/request-logger.ts
+apps/mercato-api/src/middleware/error.middleware.ts
+apps/mercato-api/src/common/errors.ts
+apps/mercato-api/src/routes/api-prefix.ts
+apps/mercato-api/src/health/health.router.ts
+apps/mercato-api/src/runtime/readiness.ts
+apps/mercato-api/src/modules/products/products.router.ts
+apps/mercato-api/src/modules/products/products.controller.ts
+apps/mercato-api/src/modules/categories/categories.router.ts
+apps/mercato-api/src/modules/categories/categories.controller.ts
 ```
 
 ## Working features
 
-- Express app factory in `app.ts`
-- JSON body parsing via `express.json()`
-- `GET /health` endpoint returning status and uptime
-- Environment schema for `NODE_ENV` and `PORT`
+- `GET /health` returns `200` with service heartbeat data
+- `GET /ready` returns `200` while stub readiness checks pass
+- `GET /api/v1/products` returns in-memory product list
+- `GET /api/v1/products/:id` returns product by id or unified `404` error shape
+- `GET /api/v1/categories` returns in-memory category list
+- `x-request-id` is attached to responses and propagated to logs/error payloads
+- Unified API error shape is enforced by `errorMiddleware`
+- Public business routes are mounted via centralized `API_V1_PREFIX`
+- Business API code is organized by feature under `src/modules/<feature>/`
 
 ## Known gaps
 
-- `main.ts` still hardcodes port `3000` instead of using `config/env.ts`
-- Startup logging is still `console.log`, not Pino
-- No test harness yet
-- No standardized API response envelope yet
-- No web app or shared package yet
+- No database integration yet (in-memory data only)
+- No test harness yet (Vitest/Testing Library not wired)
+- No authentication/authorization module yet
+- No web app runtime yet (`apps/mercato-web` planned)
 
 ## Current commands
 
@@ -49,10 +64,3 @@ pnpm --filter mercato-api build
 pnpm --filter mercato-api type-check
 pnpm --filter mercato-api start
 ```
-
-## Next sensible milestones
-
-- Wire `env.ts` into bootstrapping
-- Replace startup `console.log` with structured logging
-- Add readiness/error handling foundations
-- Add test setup before feature growth
