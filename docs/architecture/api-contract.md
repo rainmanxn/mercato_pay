@@ -39,3 +39,13 @@ Example:
 
 - app-level mount: `/api/v1/products`
 - products router paths: `/`, `/:id`
+
+## Module Structure
+
+Business API code is grouped by feature under `src/modules/<feature>/`.
+
+Route files define paths relative to their app-level mount point.
+Controllers keep request handler logic close to the feature.
+Services, schemas, repositories, and tests are added inside the same feature folder when needed.
+
+Cross-cutting middleware, config, runtime state, and operational health endpoints stay outside `modules/`.

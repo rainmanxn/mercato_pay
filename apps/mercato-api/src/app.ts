@@ -1,11 +1,11 @@
 import express, { type Express } from "express";
+import { healthRouter } from "./health/health.router";
 import { errorMiddleware } from "./middleware/error.middleware";
 import { requestIdMiddleware } from "./middleware/request-id.middleware";
 import { requestLogger } from "./middleware/request-logger";
+import { categoriesRouter } from "./modules/categories/categories.router";
+import { productsRouter } from "./modules/products/products.router";
 import { API_V1_PREFIX } from "./routes/api-prefix";
-import { categoriesRouter } from "./routes/categories";
-import { healthRouter } from "./routes/health";
-import { productsRouter } from "./routes/products";
 
 export function createApp(): Express {
 	const app = express();

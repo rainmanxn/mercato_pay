@@ -106,3 +106,27 @@
 - top-level `routes/`, `controllers/`, `services/` быстро размазывают одну сущность по разным папкам;
 - `src/modules/products/` и `src/modules/categories/` лучше готовят проект к росту и будущему NestJS module mindset;
 - cross-cutting middleware, config, runtime state и operational health endpoints оставлены вне `modules/`, потому что они не принадлежат одной business-сущности.
+
+## 2026-04-29 · Day 2 · Task 3
+
+Статус: подготовлена инструкция, само задание в коде не выполнялось.
+
+Что сделано:
+
+- создан файл `lessons/day_2/task_3.md`;
+- описан временный debug endpoint `GET /api/v1/debug/errors/:type`;
+- задача закрывает Boss Fight Day 2: проверить все controlled `AppError` types и fallback для обычного `Error`;
+- зафиксировано, что debug route не является business module и должен жить вне `src/modules/`.
+
+На что опирались:
+
+- `CURRICULUM.md`, Day 2 Boss Fight;
+- текущая feature-based структура после Task 2.1;
+- существующие классы ошибок в `apps/mercato-api/src/common/errors.ts`;
+- текущие `requestIdMiddleware`, `requestLogger` и `errorMiddleware`.
+
+Почему инструкция построена именно так:
+
+- Day 2 должен доказать, что HTTP contract работает целиком: request id, logs, known errors, unknown errors и JSON shape;
+- debug route временный, поэтому он вынесен в `src/debug/`, а не в `src/modules/`;
+- проверка строится через реальные HTTP-запросы, потому что задача проверяет поведение middleware chain, а не отдельную функцию.
