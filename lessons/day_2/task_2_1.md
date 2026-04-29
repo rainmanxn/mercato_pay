@@ -1,5 +1,9 @@
 # Day 2 · Task 2.1
 
+> Local Architecture Enhancement - not part of the canonical Day 2 Build Delta in `CURRICULUM.md` v3.
+>
+> Выполняй после базового Day 2 HTTP contract. Цель задачи — адаптировать текущий repo под feature-based структуру, не меняя публичный API.
+
 ## Цель
 
 Перевести текущие business routes на feature-based архитектуру, чтобы проект сразу рос по сущностям, а не по техническим папкам.

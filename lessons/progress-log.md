@@ -70,7 +70,8 @@
 
 На что опирались:
 
-- новое правило `API Versioning Rule` в `CURRICULUM.md`;
+- локальное архитектурное решение текущего repo: держать `/api/v1` через code-level prefix constant;
+- `CURRICULUM.md` v3, где Day 2 канонически требует публичные stub endpoints под `/api/v1`, но больше не требует отдельный API Versioning Rule на Day 2;
 - текущие route-файлы:
   - `apps/mercato-api/src/routes/products.ts`
   - `apps/mercato-api/src/routes/categories.ts`
@@ -80,7 +81,7 @@
 Почему инструкция построена именно так:
 
 - `task_1.md` уже описывает создание stub routes, но в примерах `/api/v1` зашит прямо в handlers;
-- `task_2.md` делает следующий маленький рефакторинг учебной программы: публичный URL остается `GET /api/v1/products`, но version prefix задается централизованно;
+- `task_2.md` теперь считается local architecture enhancement: публичный URL остается `GET /api/v1/products`, но version prefix задается централизованно;
 - `/health` и `/ready` оставлены вне `/api/v1`, потому что это operational endpoints, а не business API.
 
 ## 2026-04-29 · Day 2 · Task 2.1
@@ -90,14 +91,14 @@
 Что сделано:
 
 - создан файл `lessons/day_2/task_2_1.md`;
-- в `CURRICULUM.md` добавлено правило `API Module Structure Rule`;
+- описано локальное архитектурное правило текущего repo: business code под `src/modules/<feature>/`;
 - зафиксирована новая целевая структура: business code под `src/modules/<feature>/`;
 - описан перенос текущих `products`, `categories` и `health` routes в новую архитектуру.
 
 На что опирались:
 
 - текущая структура `apps/mercato-api/src/routes/*`;
-- уже добавленное правило про `API_V1_PREFIX`;
+- локальное решение текущего repo про `API_V1_PREFIX`;
 - будущая траектория Day 5, где появляется `apps/mercato-api/src/modules/products/products.service.ts`;
 - production-паттерн feature-based grouping: код одной сущности лежит рядом.
 
@@ -106,6 +107,24 @@
 - top-level `routes/`, `controllers/`, `services/` быстро размазывают одну сущность по разным папкам;
 - `src/modules/products/` и `src/modules/categories/` лучше готовят проект к росту и будущему NestJS module mindset;
 - cross-cutting middleware, config, runtime state и operational health endpoints оставлены вне `modules/`, потому что они не принадлежат одной business-сущности.
+
+## 2026-04-29 · Curriculum v3 Alignment
+
+Статус: учебные материалы синхронизированы с обновленным `CURRICULUM.md` v3.
+
+Что сделано:
+
+- добавлен `lessons/README.md` с правилами генерации уроков;
+- в `CURRICULUM.md` добавлено repo adaptation rule для текущего `mercato_pay`;
+- зафиксировано, что в этом repo используются Biome и Prisma 7, а Express v5 остается активным до явной миграции на NestJS в Day 15;
+- Day 2 Task 2 и Task 2.1 помечены как local architecture enhancements, а не canonical Build Delta;
+- Day 3 Task 1.1 помечен как local quality addendum к настройке PostgreSQL.
+
+Почему это важно:
+
+- `CURRICULUM.md` v3 снова стал главным источником правды для day numbering, Build Delta и production invariants;
+- локальные улучшения больше не выглядят как обязательные требования curriculum;
+- будущие Day 4+ уроки должны включать production rubric: correctness, security, reliability, observability, operations, performance и interview evidence.
 
 ## 2026-04-29 · Day 2 · Task 3
 

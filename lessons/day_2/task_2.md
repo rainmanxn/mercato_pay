@@ -1,5 +1,9 @@
 # Day 2 · Task 2
 
+> Local Architecture Enhancement - not part of the canonical Day 2 Build Delta in `CURRICULUM.md` v3.
+>
+> Day 2 canonically requires the stub routes under `/api/v1`. This task keeps the same public URLs but centralizes the prefix in code because this repository already follows that architecture.
+
 ## Цель
 
 Убрать hardcoded `/api/v1` из отдельных route-файлов и сделать версию API централизованным контрактом приложения.
@@ -13,11 +17,9 @@
 
 ## Контекст
 
-В `CURRICULUM.md` добавлено правило:
+В `CURRICULUM.md` v3 Day 2 фиксирует публичные endpoints как `GET /api/v1/products`, `GET /api/v1/products/:id`, `GET /api/v1/categories`.
 
-> All Mercato Pay API routes under `/api/v1` must use centralized prefix constants in code.
-
-Это значит: в документации endpoint может называться `GET /api/v1/products`, но в коде route-файлы не должны сами знать про `/api/v1`.
+Для текущего repo мы дополнительно держим `/api/v1` в одном месте. В документации endpoint может называться `GET /api/v1/products`, но route-файлы не должны сами знать про `/api/v1`.
 
 Плохо:
 

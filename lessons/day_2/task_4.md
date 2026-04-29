@@ -1,5 +1,9 @@
 # Day 2 · Task 4
 
+> Day 2 Closeout - combines the canonical Boss Fight cleanup with local architecture checks from Task 2 and Task 2.1.
+>
+> Canonical Day 2 in `CURRICULUM.md` v3 ends at request IDs, centralized errors, stub routes, and `api-contract.md`. API prefix and `src/modules/<feature>/` checks are local repository enhancements.
+
 ## Цель
 
 Закрыть Day 2 как production-like HTTP contract:

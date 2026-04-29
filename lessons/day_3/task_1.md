@@ -1,5 +1,7 @@
 # Day 3 · Task 1
 
+> Day 3 canonical task. After this task, do Task 1.1 before treating Docker config as final: credentials must come from env, not stay hardcoded in `docker-compose.yml`.
+
 ## Цель
 
 Поднять локальный PostgreSQL 16 и подготовить Prisma в `apps/mercato-api`.

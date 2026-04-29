@@ -1,5 +1,9 @@
 # Day 3 · Task 1.1
 
+> Local Quality Addendum - not a separate canonical Build Delta item in `CURRICULUM.md` v3.
+>
+> This task strengthens Day 3 setup by removing hardcoded local DB credentials from Docker Compose examples.
+
 ## Цель
 
 Убрать hardcoded login/password/database name из `docker-compose.yml` и настроить их через env.
