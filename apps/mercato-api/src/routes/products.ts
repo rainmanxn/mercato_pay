@@ -9,11 +9,11 @@ const products = [
 
 export const productsRouter = Router();
 
-productsRouter.get("/api/v1/products", (_req, res) => {
+productsRouter.get("/", (_req, res) => {
 	res.json({ data: products, error: null });
 });
 
-productsRouter.get("/api/v1/products/:id", (req, res) => {
+productsRouter.get("/:id", (req, res) => {
 	const product = products.find((item) => item.id === req.params.id);
 
 	if (!product) {

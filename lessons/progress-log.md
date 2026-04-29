@@ -82,3 +82,27 @@
 - `task_1.md` уже описывает создание stub routes, но в примерах `/api/v1` зашит прямо в handlers;
 - `task_2.md` делает следующий маленький рефакторинг учебной программы: публичный URL остается `GET /api/v1/products`, но version prefix задается централизованно;
 - `/health` и `/ready` оставлены вне `/api/v1`, потому что это operational endpoints, а не business API.
+
+## 2026-04-29 · Day 2 · Task 2.1
+
+Статус: подготовлена инструкция, само задание в коде не выполнялось.
+
+Что сделано:
+
+- создан файл `lessons/day_2/task_2_1.md`;
+- в `CURRICULUM.md` добавлено правило `API Module Structure Rule`;
+- зафиксирована новая целевая структура: business code под `src/modules/<feature>/`;
+- описан перенос текущих `products`, `categories` и `health` routes в новую архитектуру.
+
+На что опирались:
+
+- текущая структура `apps/mercato-api/src/routes/*`;
+- уже добавленное правило про `API_V1_PREFIX`;
+- будущая траектория Day 5, где появляется `apps/mercato-api/src/modules/products/products.service.ts`;
+- production-паттерн feature-based grouping: код одной сущности лежит рядом.
+
+Почему инструкция построена именно так:
+
+- top-level `routes/`, `controllers/`, `services/` быстро размазывают одну сущность по разным папкам;
+- `src/modules/products/` и `src/modules/categories/` лучше готовят проект к росту и будущему NestJS module mindset;
+- cross-cutting middleware, config, runtime state и operational health endpoints оставлены вне `modules/`, потому что они не принадлежат одной business-сущности.

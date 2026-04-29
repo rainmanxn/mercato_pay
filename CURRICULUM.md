@@ -241,6 +241,47 @@ This keeps API versioning as an explicit code-level contract, not an environment
 
 ---
 
+## API Module Structure Rule
+
+Mercato Pay API must use feature-based module folders for domain code.
+
+Do not grow the backend by grouping business routes into broad technical folders such as `routes/products.ts`, `routes/categories.ts`, `controllers/`, or `services/` at the top level. Group business code by domain entity or bounded feature instead:
+
+```txt
+apps/mercato-api/src/
+├── app.ts
+├── main.ts
+├── config/
+├── middleware/
+├── runtime/
+├── common/
+├── health/
+│   └── health.router.ts
+└── modules/
+    ├── products/
+    │   ├── products.router.ts
+    │   ├── products.controller.ts
+    │   └── products.service.ts
+    └── categories/
+        ├── categories.router.ts
+        ├── categories.controller.ts
+        └── categories.service.ts
+```
+
+Rules:
+
+- `app.ts` is the composition root: it mounts routers and wires dependencies.
+- `main.ts` owns process lifecycle only: server start, shutdown, signals.
+- `middleware/` is for cross-cutting HTTP middleware shared by the whole app, such as request IDs, request logging, and error handling.
+- `common/` is for shared primitives, such as base error classes and reusable types.
+- `health/` is separated from business modules because `/health` and `/ready` are operational endpoints, not versioned business API.
+- `modules/<feature>/` owns code for one business area: router, controller, service, schema, types, repository, and tests as they appear.
+- Route files inside modules must define paths relative to their mount point. API version prefixes stay centralized at the app/routing layer.
+
+This mirrors how the project will later move toward NestJS modules without forcing a framework on Day 2.
+
+---
+
 ## Fast-Track Optimization Rules
 
 Priority order if time gets tight:
@@ -377,6 +418,7 @@ Extra sections are allowed, but these must remain present and in a sensible orde
 - define error classes in `apps/mercato-api/src/common/errors.ts`: `AppError`, `ValidationError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `ConflictError`
 - implement unified JSON error shape: `{ error: { code: string, message: string, details?: unknown, requestId: string } }`
 - define a centralized API prefix constant for v1, for example `API_V1_PREFIX = "/api/v1"`, and mount resource routers through it
+- migrate business routes to feature-based folders under `apps/mercato-api/src/modules/<feature>/`
 - add stub routes: `GET /api/v1/products`, `GET /api/v1/products/:id`, `GET /api/v1/categories`
 - write `docs/architecture/api-contract.md` with error shape + status code decisions
 
@@ -402,6 +444,7 @@ Extra sections are allowed, but these must remain present and in a sensible orde
 - Every route inventing its own error shape is a team tax that compounds every sprint
 - Request IDs are how support tickets become debuggable — without them you're searching logs by time and guessing
 - API version prefixes are public contract, not deploy-time config: keep `/api/v1` centralized in code constants, not `.env`
+- Feature-based folders keep related router/controller/service/schema code together; top-level `routes/`, `controllers/`, and `services/` folders become harder to navigate as the API grows
 
 **Boss Fight** — throw all five defined error types from a single temporary test route. Verify each returns the correct HTTP status, the correct `error.code`, and the same `requestId` that appeared in the log line for that request.
 
@@ -411,6 +454,7 @@ Extra sections are allowed, but these must remain present and in a sensible orde
 - reusable application error taxonomy
 - machine-readable API surface
 - centralized API version prefix discipline
+- feature-based backend module structure
 
 **Checkpoint**
 - [ ] all errors return `{ error: { code, message, requestId } }`

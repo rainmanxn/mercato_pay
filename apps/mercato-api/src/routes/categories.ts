@@ -7,6 +7,6 @@ const categories = [
 
 export const categoriesRouter = Router();
 
-categoriesRouter.get("/api/v1/categories", (_req, res) => {
+categoriesRouter.get("/", (_req, res) => {
 	res.json({ data: categories, error: null });
 });

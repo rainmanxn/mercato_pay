@@ -27,3 +27,15 @@ All API errors return:
 
 Every response includes `x-request-id`.
 The same value must appear in logs.
+
+## API Version Prefix
+
+Public business API routes are mounted under `/api/v1`.
+
+The prefix is a code-level contract, not an environment variable.
+Route files must define paths relative to their resource mount point.
+
+Example:
+
+- app-level mount: `/api/v1/products`
+- products router paths: `/`, `/:id`
