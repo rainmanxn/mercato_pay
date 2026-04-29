@@ -130,3 +130,53 @@
 - Day 2 должен доказать, что HTTP contract работает целиком: request id, logs, known errors, unknown errors и JSON shape;
 - debug route временный, поэтому он вынесен в `src/debug/`, а не в `src/modules/`;
 - проверка строится через реальные HTTP-запросы, потому что задача проверяет поведение middleware chain, а не отдельную функцию.
+
+## 2026-04-29 · Day 3 · Lessons
+
+Статус: подготовлены инструкции, сами задания в коде не выполнялись.
+
+Что сделано:
+
+- создана папка `lessons/day_3/`;
+- создано 6 task-файлов для Day 3:
+  - `task_1.md` — PostgreSQL 16 через Docker Compose, Prisma init, `DATABASE_URL`;
+  - `task_2.md` — первая Prisma schema: `User`, `Seller`, `Category`, `Product`;
+  - `task_3.md` — первая migration и repeatable seed;
+  - `task_4.md` — замена in-memory handlers на Prisma queries;
+  - `task_5.md` — `docs/architecture/domain-model-v1.md`;
+  - `task_6.md` — Boss Fight: добавить `Product.currency` и описать production migration strategy.
+
+На что опирались:
+
+- `CURRICULUM.md`, раздел `Day 3 — PostgreSQL Awakening: Local DB, Prisma Init, First Schema`;
+- текущий `PROJECT_STATE.md`, где Day 2 уже оставил feature-based module structure;
+- текущая структура `apps/mercato-api/src/modules/<feature>/`;
+- правило проекта: деньги хранятся как `Int` + `_cents`, не `Float`.
+
+Почему инструкция построена именно так:
+
+- Day 3 разбит на отдельные слои: infrastructure, schema, migration/seed, runtime queries, architecture note, schema-change Boss Fight;
+- задачи продолжают новую feature-based architecture, а не возвращаются к top-level `routes/`;
+- Boss Fight вынесен в отдельную задачу, потому что изменение required column на populated table требует отдельного production migration мышления.
+
+## 2026-04-29 · Day 3 · Task 1.1
+
+Статус: подготовлена инструкция, само задание в коде не выполнялось.
+
+Что сделано:
+
+- создан файл `lessons/day_3/task_1_1.md`;
+- добавлен отдельный шаг про env-based DB credentials для `docker compose`;
+- зафиксировано разделение: root `.env` для Postgres container, `apps/mercato-api/.env` для Prisma/API.
+
+На что опирались:
+
+- текущий `task_1.md`, где логин/пароль были захардкожены в примере `docker-compose.yml`;
+- практический вопрос о том, где хранить логин и пароль БД;
+- текущее требование приложения использовать `DATABASE_URL`.
+
+Почему инструкция построена именно так:
+
+- для Day 3 достаточно простого env-based подхода без усложнения secret management;
+- `docker compose` и приложение читают разные env-файлы и это важно объяснить отдельно;
+- задача убирает дублирование credentials внутри `docker-compose.yml`, но не ломает простоту Prisma setup.

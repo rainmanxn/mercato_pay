@@ -7,6 +7,8 @@ const envSchema = z.object({
 	PORT: z.coerce.number().int().min(1).max(65535),
 
 	LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']),
+
+	DATABASE_URL: z.url(),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
