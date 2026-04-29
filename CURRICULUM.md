@@ -211,6 +211,36 @@ Every Sunday, publish one update:
 
 ---
 
+## API Versioning Rule
+
+All Mercato Pay API routes under `/api/v1` must use centralized prefix constants in code.
+
+Endpoint names in the curriculum remain written as public contracts, for example `GET /api/v1/products`, but implementations must not hardcode `/api/v1` inside individual route handlers. The API version prefix must be defined once and mounted centrally, for example:
+
+```ts
+export const API_V1_PREFIX = "/api/v1";
+```
+
+Routers should describe resources relative to their mount point:
+
+```ts
+app.use(`${API_V1_PREFIX}/products`, productsRouter);
+
+productsRouter.get("/", listProducts);
+productsRouter.get("/:id", getProductById);
+```
+
+When API v2 is introduced, it should be added alongside v1 rather than replacing v1 globally:
+
+```ts
+app.use("/api/v1/products", productsV1Router);
+app.use("/api/v2/products", productsV2Router);
+```
+
+This keeps API versioning as an explicit code-level contract, not an environment variable. `.env` is for deploy-time configuration; API version prefixes are part of the public HTTP contract.
+
+---
+
 ## Fast-Track Optimization Rules
 
 Priority order if time gets tight:
@@ -346,6 +376,7 @@ Extra sections are allowed, but these must remain present and in a sensible orde
 - create centralized error middleware in `apps/mercato-api/src/middleware/error.middleware.ts`
 - define error classes in `apps/mercato-api/src/common/errors.ts`: `AppError`, `ValidationError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `ConflictError`
 - implement unified JSON error shape: `{ error: { code: string, message: string, details?: unknown, requestId: string } }`
+- define a centralized API prefix constant for v1, for example `API_V1_PREFIX = "/api/v1"`, and mount resource routers through it
 - add stub routes: `GET /api/v1/products`, `GET /api/v1/products/:id`, `GET /api/v1/categories`
 - write `docs/architecture/api-contract.md` with error shape + status code decisions
 
@@ -370,6 +401,7 @@ Extra sections are allowed, but these must remain present and in a sensible orde
 **Production Reality**
 - Every route inventing its own error shape is a team tax that compounds every sprint
 - Request IDs are how support tickets become debuggable — without them you're searching logs by time and guessing
+- API version prefixes are public contract, not deploy-time config: keep `/api/v1` centralized in code constants, not `.env`
 
 **Boss Fight** — throw all five defined error types from a single temporary test route. Verify each returns the correct HTTP status, the correct `error.code`, and the same `requestId` that appeared in the log line for that request.
 
@@ -378,6 +410,7 @@ Extra sections are allowed, but these must remain present and in a sensible orde
 - correlation ID pattern
 - reusable application error taxonomy
 - machine-readable API surface
+- centralized API version prefix discipline
 
 **Checkpoint**
 - [ ] all errors return `{ error: { code, message, requestId } }`
