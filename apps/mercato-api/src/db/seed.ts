@@ -88,6 +88,7 @@ async function main(): Promise<void> {
 			priceCents: 1500,
 			stock: 25,
 			categoryId: getCategoryId(categoryBySlug, 'drinks'),
+			currency: 'USD',
 		},
 		{
 			slug: 'iced-matcha-latte',
@@ -96,6 +97,7 @@ async function main(): Promise<void> {
 			priceCents: 1700,
 			stock: 20,
 			categoryId: getCategoryId(categoryBySlug, 'drinks'),
+			currency: 'USD',
 		},
 		{
 			slug: 'citrus-cold-brew',
@@ -104,6 +106,7 @@ async function main(): Promise<void> {
 			priceCents: 1600,
 			stock: 18,
 			categoryId: getCategoryId(categoryBySlug, 'drinks'),
+			currency: 'USD',
 		},
 		{
 			slug: 'ginger-lemon-tea',
@@ -112,6 +115,7 @@ async function main(): Promise<void> {
 			priceCents: 900,
 			stock: 30,
 			categoryId: getCategoryId(categoryBySlug, 'drinks'),
+			currency: 'USD',
 		},
 		{
 			slug: 'chocolate-brownie',
@@ -120,6 +124,7 @@ async function main(): Promise<void> {
 			priceCents: 800,
 			stock: 22,
 			categoryId: getCategoryId(categoryBySlug, 'desserts'),
+			currency: 'USD',
 		},
 		{
 			slug: 'blueberry-cheesecake-slice',
@@ -128,6 +133,7 @@ async function main(): Promise<void> {
 			priceCents: 1200,
 			stock: 14,
 			categoryId: getCategoryId(categoryBySlug, 'desserts'),
+			currency: 'USD',
 		},
 		{
 			slug: 'salted-caramel-tart',
@@ -136,6 +142,7 @@ async function main(): Promise<void> {
 			priceCents: 1100,
 			stock: 16,
 			categoryId: getCategoryId(categoryBySlug, 'desserts'),
+			currency: 'USD',
 		},
 		{
 			slug: 'vanilla-croissant-pudding',
@@ -144,6 +151,7 @@ async function main(): Promise<void> {
 			priceCents: 1000,
 			stock: 12,
 			categoryId: getCategoryId(categoryBySlug, 'desserts'),
+			currency: 'USD',
 		},
 		{
 			slug: 'grilled-chicken-panini',
@@ -152,6 +160,7 @@ async function main(): Promise<void> {
 			priceCents: 2200,
 			stock: 10,
 			categoryId: getCategoryId(categoryBySlug, 'meals'),
+			currency: 'USD',
 		},
 		{
 			slug: 'roasted-veggie-wrap',
@@ -160,6 +169,7 @@ async function main(): Promise<void> {
 			priceCents: 1900,
 			stock: 11,
 			categoryId: getCategoryId(categoryBySlug, 'meals'),
+			currency: 'USD',
 		},
 		{
 			slug: 'beef-teriyaki-rice-bowl',
@@ -168,6 +178,7 @@ async function main(): Promise<void> {
 			priceCents: 2600,
 			stock: 9,
 			categoryId: getCategoryId(categoryBySlug, 'meals'),
+			currency: 'USD',
 		},
 		{
 			slug: 'mushroom-alfredo-pasta',
@@ -176,6 +187,7 @@ async function main(): Promise<void> {
 			priceCents: 2400,
 			stock: 8,
 			categoryId: getCategoryId(categoryBySlug, 'meals'),
+			currency: 'USD',
 		},
 	];
 

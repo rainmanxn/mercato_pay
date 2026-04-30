@@ -45,6 +45,7 @@ model Product {
   name        String
   description String?
   priceCents  Int
+  currency    String   @default("USD")
   stock       Int
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
