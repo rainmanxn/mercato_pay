@@ -21,15 +21,18 @@ DB access не должен жить прямо в router.
 ```txt
 apps/mercato-api/src/
 ├── db/
+│   ├── prisma-client.ts
 │   └── prisma.ts
 └── modules/
     ├── products/
     │   ├── products.controller.ts
     │   ├── products.router.ts
+    │   ├── products.types.ts
     │   └── products.service.ts
     └── categories/
         ├── categories.controller.ts
         ├── categories.router.ts
+        ├── categories.types.ts
         └── categories.service.ts
 ```
 
@@ -41,7 +44,26 @@ apps/mercato-api/src/
 
 ## Шаги
 
-### 1. Создай Prisma singleton
+### 1. Создай Prisma 7 client factory и singleton
+
+Файл:
+
+```txt
+apps/mercato-api/src/db/prisma-client.ts
+```
+
+Код:
+
+```ts
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "@prisma/client";
+
+export function createPrismaClient(databaseUrl: string): PrismaClient {
+  const adapter = new PrismaPg({ connectionString: databaseUrl });
+
+  return new PrismaClient({ adapter });
+}
+```
 
 Файл:
 
@@ -52,15 +74,17 @@ apps/mercato-api/src/db/prisma.ts
 Код:
 
 ```ts
-import { PrismaClient } from "@prisma/client";
+import { env } from "../config/env";
+import { createPrismaClient } from "./prisma-client";
 
-export const prisma = new PrismaClient();
+export const prisma = createPrismaClient(env.DATABASE_URL);
 ```
 
 Почему так:
 
+- Prisma 7 for PostgreSQL in this repo uses adapter-based initialization;
+- adapter wiring живет в одном месте и переиспользуется в runtime и seed;
 - один PrismaClient на процесс;
-- не создаем новое подключение на каждый request;
 - позже shutdown сможет закрывать `prisma.$disconnect()`.
 
 ### 2. Создай products service
@@ -113,23 +137,24 @@ apps/mercato-api/src/modules/products/products.controller.ts
 Смысл:
 
 ```ts
-import type { Request, Response } from "express";
+import type { RequestHandler } from "express";
 
 import { getProductById, listProducts } from "./products.service";
+import type { ProductByIdParams } from "./products.types";
 
-export async function handleListProducts(
-  _req: Request,
-  res: Response,
-): Promise<void> {
+export const handleListProducts: RequestHandler = async (
+  _req,
+  res,
+): Promise<void> => {
   res.json({ data: await listProducts(), error: null });
-}
+};
 
-export async function handleGetProductById(
-  req: Request,
-  res: Response,
-): Promise<void> {
+export const handleGetProductById: RequestHandler<ProductByIdParams> = async (
+  req,
+  res,
+): Promise<void> => {
   res.json({ data: await getProductById(req.params.id), error: null });
-}
+};
 ```
 
 Файл:
@@ -146,6 +171,20 @@ productsRouter.get("/:id", handleGetProductById);
 ```
 
 Express v5 сам передаст async ошибки в `errorMiddleware`.
+
+Дополнительно создай `products.types.ts`:
+
+```ts
+export type ProductByIdParams = {
+  id: string;
+};
+```
+
+Почему так:
+
+- feature-specific request types живут рядом с feature;
+- controller получает готовый тип, а не повторяет `{ id: string }` inline;
+- later the type can be inferred from a Zod params schema instead of being hand-written.
 
 ### 4. Создай categories service
 
@@ -167,7 +206,7 @@ export async function listCategories() {
 }
 ```
 
-Обнови controller/router аналогично products.
+Обнови controller/router аналогично products: `RequestHandler` in controller, feature types in `categories.types.ts`, router without inline request typing.
 
 ### 5. Добавь Prisma disconnect в graceful shutdown
 

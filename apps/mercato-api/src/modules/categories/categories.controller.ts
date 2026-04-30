@@ -1,8 +1,7 @@
-const categories = [
-	{ id: 'c1', name: 'Drinks' },
-	{ id: 'c2', name: 'Desserts' },
-];
+import type { RequestHandler } from 'express';
 
-export function listCategories(): typeof categories {
-	return categories;
-}
+import { listCategories } from './categories.service';
+
+export const handleListCategories: RequestHandler = async (_req, res) => {
+	res.json({ data: await listCategories(), error: null });
+};

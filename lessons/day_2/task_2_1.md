@@ -37,10 +37,12 @@ src/
     ├── products/
     │   ├── products.router.ts
     │   ├── products.controller.ts
+    │   ├── products.types.ts
     │   └── products.service.ts
     └── categories/
         ├── categories.router.ts
         ├── categories.controller.ts
+        ├── categories.types.ts
         └── categories.service.ts
 ```
 
@@ -131,33 +133,48 @@ apps/mercato-api/src/modules/products/
 Раздели текущий `products.ts` на два файла:
 
 ```txt
+products.types.ts
 products.controller.ts
 products.router.ts
+```
+
+Минимальная форма `products.types.ts`:
+
+```ts
+export type ProductByIdParams = {
+  id: string;
+};
 ```
 
 Минимальная форма controller на Day 2:
 
 ```ts
+import type { RequestHandler } from "express";
+
 import { NotFoundError } from "../../common/errors";
+import type { ProductByIdParams } from "./products.types";
 
 const products = [
   { id: "p1", name: "Coffee", priceCents: 1500 },
   { id: "p2", name: "Tea", priceCents: 900 },
 ];
 
-export function listProducts() {
-  return products;
-}
+export const handleListProducts: RequestHandler = (_req, res) => {
+  res.json({ data: products, error: null });
+};
 
-export function getProductById(id: string) {
-  const product = products.find((item) => item.id === id);
+export const handleGetProductById: RequestHandler<ProductByIdParams> = (
+  req,
+  res,
+) => {
+  const product = products.find((item) => item.id === req.params.id);
 
   if (!product) {
     throw new NotFoundError("Product not found");
   }
 
-  return product;
-}
+  res.json({ data: product, error: null });
+};
 ```
 
 Минимальная форма router:
@@ -165,23 +182,19 @@ export function getProductById(id: string) {
 ```ts
 import { Router } from "express";
 
-import { getProductById, listProducts } from "./products.controller";
+import { handleGetProductById, handleListProducts } from "./products.controller";
 
 export const productsRouter = Router();
 
-productsRouter.get("/", (_req, res) => {
-  res.json({ data: listProducts(), error: null });
-});
-
-productsRouter.get("/:id", (req, res) => {
-  res.json({ data: getProductById(req.params.id), error: null });
-});
+productsRouter.get("/", handleListProducts);
+productsRouter.get("/:id", handleGetProductById);
 ```
 
 Почему так:
 
 - router отвечает за HTTP details: path, req, res;
 - controller отвечает за use-case level handler logic;
+- feature-specific request types живут в `products.types.ts`, а не дублируются inline;
 - позже между controller и data появится `products.service.ts`.
 
 ### 3. Создай categories module
@@ -195,21 +208,35 @@ apps/mercato-api/src/modules/categories/
 Раздели текущий `categories.ts` на:
 
 ```txt
+categories.types.ts
 categories.controller.ts
 categories.router.ts
+```
+
+Минимальная форма `categories.types.ts`:
+
+```ts
+export type CategoryListItem = {
+  id: string;
+  name: string;
+};
 ```
 
 Минимальная форма controller:
 
 ```ts
-const categories = [
+import type { RequestHandler } from "express";
+
+import type { CategoryListItem } from "./categories.types";
+
+const categories: CategoryListItem[] = [
   { id: "c1", name: "Drinks" },
   { id: "c2", name: "Desserts" },
 ];
 
-export function listCategories() {
-  return categories;
-}
+export const handleListCategories: RequestHandler = (_req, res) => {
+  res.json({ data: categories, error: null });
+};
 ```
 
 Минимальная форма router:
@@ -217,18 +244,17 @@ export function listCategories() {
 ```ts
 import { Router } from "express";
 
-import { listCategories } from "./categories.controller";
+import { handleListCategories } from "./categories.controller";
 
 export const categoriesRouter = Router();
 
-categoriesRouter.get("/", (_req, res) => {
-  res.json({ data: listCategories(), error: null });
-});
+categoriesRouter.get("/", handleListCategories);
 ```
 
 Почему так:
 
 - `categories` получает ту же структуру, что и `products`;
+- even simple list-only module keeps its feature-specific types next to itself;
 - следующие уроки смогут добавлять schema/service/repository внутрь той же папки.
 
 ### 4. Оставь API prefix централизованным

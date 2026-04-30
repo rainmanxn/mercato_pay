@@ -1,20 +1,18 @@
-import { NotFoundError } from '../../common/errors';
+import type { RequestHandler } from 'express';
 
-const products = [
-	{ id: 'p1', name: 'Coffee', priceCents: 1500 },
-	{ id: 'p2', name: 'Tea', priceCents: 900 },
-];
+import { getProductById, listProducts } from './products.service';
+import type { ProductByIdParams } from './products.types';
 
-export function listProducts(): typeof products {
-	return products;
-}
+export const handleListProducts: RequestHandler = async (
+	_req,
+	res,
+): Promise<void> => {
+	res.json({ data: await listProducts(), error: null });
+};
 
-export function getProductById(id: string): (typeof products)[number] {
-	const product = products.find((item) => item.id === id);
-
-	if (!product) {
-		throw new NotFoundError('Product not found');
-	}
-
-	return product;
-}
+export const handleGetProductById: RequestHandler<ProductByIdParams> = async (
+	req,
+	res,
+): Promise<void> => {
+	res.json({ data: await getProductById(req.params.id), error: null });
+};

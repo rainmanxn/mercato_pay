@@ -10,6 +10,7 @@
 
 - `docker-compose.yml` в корне;
 - Prisma CLI и Prisma Client в `apps/mercato-api`;
+- PostgreSQL driver adapter for Prisma 7;
 - `apps/mercato-api/prisma/schema.prisma`;
 - `DATABASE_URL` как обязательная переменная окружения;
 - понятная команда для запуска локальной БД.
@@ -73,12 +74,14 @@ volumes:
 
 ```bash
 pnpm --filter mercato-api add @prisma/client
+pnpm --filter mercato-api add @prisma/adapter-pg pg
 pnpm --filter mercato-api add -D prisma
 ```
 
 Почему так:
 
 - `@prisma/client` нужен runtime-коду API;
+- Prisma 7 for PostgreSQL requires `@prisma/adapter-pg` and `pg` for real runtime queries;
 - `prisma` CLI нужен для schema, migrations и generate.
 
 ### 3. Инициализируй Prisma
@@ -96,6 +99,15 @@ apps/mercato-api/prisma/schema.prisma
 ```
 
 Если Prisma создаст `.env`, проверь, что secrets не коммитятся. Для учебного проекта можно держать локальный `.env`, но в git должен попадать только безопасный пример, например `.env.example`.
+
+После `init` сразу проверь `apps/mercato-api/prisma.config.ts` и добавь seed command в `migrations.seed`, например:
+
+```ts
+migrations: {
+  path: "prisma/migrations",
+  seed: "node --import tsx src/db/seed.ts",
+}
+```
 
 ### 4. Обнови env schema
 
@@ -180,6 +192,7 @@ pnpm type-check
 - [ ] `docker-compose.yml` создан в корне
 - [ ] PostgreSQL 16 запускается через `docker compose up -d`
 - [ ] `@prisma/client` установлен как dependency API
+- [ ] `@prisma/adapter-pg` и `pg` установлены для Prisma 7 runtime
 - [ ] `prisma` установлен как devDependency API
 - [ ] `schema.prisma` создан
 - [ ] `DATABASE_URL` валидируется через Zod

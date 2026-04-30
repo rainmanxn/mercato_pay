@@ -30,6 +30,39 @@ For this repository:
 - use Prisma 7 for Day 3+ database work;
 - keep code paths under `apps/mercato-api`, `apps/mercato-web`, `packages/shared`, and `docs`.
 
+## Express Typing Pattern
+
+For Express feature modules in this repository:
+
+- keep feature-scoped HTTP types in `apps/mercato-api/src/modules/<feature>/<feature>.types.ts`;
+- use `RequestHandler<Params, ResBody, ReqBody, ReqQuery>` for controller handlers instead of inline `req: Request<...>`;
+- import ready-made feature types into controllers; do not repeat `{ id: string }` inline across files;
+- when Zod schemas are added later, infer the exported types from schemas instead of duplicating them manually.
+
+Example:
+
+```ts
+// products.types.ts
+export type ProductByIdParams = { id: string };
+
+// products.controller.ts
+export const handleGetProductById: RequestHandler<ProductByIdParams> = async (
+  req,
+  res,
+) => {
+  // ...
+};
+```
+
+## Prisma 7 Pattern
+
+For PostgreSQL in Prisma 7:
+
+- install `@prisma/adapter-pg` and `pg` with `@prisma/client` and `prisma`;
+- do not use bare `new PrismaClient()` in this repository;
+- create the client through a small adapter-based helper, then reuse it in runtime code and seed scripts;
+- configure seed in `prisma.config.ts` via `migrations.seed`.
+
 ## Day 4+ Production Standard
 
 From Day 4 onward, lesson tasks must include the production rubric from `CURRICULUM.md`:

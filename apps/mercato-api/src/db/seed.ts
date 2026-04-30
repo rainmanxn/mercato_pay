@@ -1,6 +1,5 @@
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from './prisma-client';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -8,8 +7,20 @@ if (!databaseUrl) {
 	throw new Error('DATABASE_URL is required to run Prisma seed');
 }
 
-const adapter = new PrismaPg({ connectionString: databaseUrl });
-const prisma = new PrismaClient({ adapter });
+const prisma = createPrismaClient(databaseUrl);
+
+function getCategoryId(
+	categoryBySlug: Map<string, string>,
+	slug: string,
+): string {
+	const categoryId = categoryBySlug.get(slug);
+
+	if (!categoryId) {
+		throw new Error(`Missing seeded category for slug: ${slug}`);
+	}
+
+	return categoryId;
+}
 
 async function main(): Promise<void> {
 	const users = [
@@ -76,7 +87,7 @@ async function main(): Promise<void> {
 			description: 'Bright single-origin filter coffee.',
 			priceCents: 1500,
 			stock: 25,
-			categoryId: categoryBySlug.get('drinks')!,
+			categoryId: getCategoryId(categoryBySlug, 'drinks'),
 		},
 		{
 			slug: 'iced-matcha-latte',
@@ -84,7 +95,7 @@ async function main(): Promise<void> {
 			description: 'Ceremonial matcha with milk over ice.',
 			priceCents: 1700,
 			stock: 20,
-			categoryId: categoryBySlug.get('drinks')!,
+			categoryId: getCategoryId(categoryBySlug, 'drinks'),
 		},
 		{
 			slug: 'citrus-cold-brew',
@@ -92,7 +103,7 @@ async function main(): Promise<void> {
 			description: 'Smooth cold brew with orange zest.',
 			priceCents: 1600,
 			stock: 18,
-			categoryId: categoryBySlug.get('drinks')!,
+			categoryId: getCategoryId(categoryBySlug, 'drinks'),
 		},
 		{
 			slug: 'ginger-lemon-tea',
@@ -100,7 +111,7 @@ async function main(): Promise<void> {
 			description: 'Hot herbal tea with fresh ginger.',
 			priceCents: 900,
 			stock: 30,
-			categoryId: categoryBySlug.get('drinks')!,
+			categoryId: getCategoryId(categoryBySlug, 'drinks'),
 		},
 		{
 			slug: 'chocolate-brownie',
@@ -108,7 +119,7 @@ async function main(): Promise<void> {
 			description: 'Dense brownie with dark chocolate chunks.',
 			priceCents: 800,
 			stock: 22,
-			categoryId: categoryBySlug.get('desserts')!,
+			categoryId: getCategoryId(categoryBySlug, 'desserts'),
 		},
 		{
 			slug: 'blueberry-cheesecake-slice',
@@ -116,7 +127,7 @@ async function main(): Promise<void> {
 			description: 'Creamy cheesecake topped with blueberry compote.',
 			priceCents: 1200,
 			stock: 14,
-			categoryId: categoryBySlug.get('desserts')!,
+			categoryId: getCategoryId(categoryBySlug, 'desserts'),
 		},
 		{
 			slug: 'salted-caramel-tart',
@@ -124,7 +135,7 @@ async function main(): Promise<void> {
 			description: 'Buttery tart shell with salted caramel filling.',
 			priceCents: 1100,
 			stock: 16,
-			categoryId: categoryBySlug.get('desserts')!,
+			categoryId: getCategoryId(categoryBySlug, 'desserts'),
 		},
 		{
 			slug: 'vanilla-croissant-pudding',
@@ -132,7 +143,7 @@ async function main(): Promise<void> {
 			description: 'Warm croissant pudding with vanilla glaze.',
 			priceCents: 1000,
 			stock: 12,
-			categoryId: categoryBySlug.get('desserts')!,
+			categoryId: getCategoryId(categoryBySlug, 'desserts'),
 		},
 		{
 			slug: 'grilled-chicken-panini',
@@ -140,7 +151,7 @@ async function main(): Promise<void> {
 			description: 'Toasted panini with chicken and pesto.',
 			priceCents: 2200,
 			stock: 10,
-			categoryId: categoryBySlug.get('meals')!,
+			categoryId: getCategoryId(categoryBySlug, 'meals'),
 		},
 		{
 			slug: 'roasted-veggie-wrap',
@@ -148,7 +159,7 @@ async function main(): Promise<void> {
 			description: 'Whole wheat wrap with roasted seasonal vegetables.',
 			priceCents: 1900,
 			stock: 11,
-			categoryId: categoryBySlug.get('meals')!,
+			categoryId: getCategoryId(categoryBySlug, 'meals'),
 		},
 		{
 			slug: 'beef-teriyaki-rice-bowl',
@@ -156,7 +167,7 @@ async function main(): Promise<void> {
 			description: 'Rice bowl with teriyaki beef and pickled vegetables.',
 			priceCents: 2600,
 			stock: 9,
-			categoryId: categoryBySlug.get('meals')!,
+			categoryId: getCategoryId(categoryBySlug, 'meals'),
 		},
 		{
 			slug: 'mushroom-alfredo-pasta',
@@ -164,7 +175,7 @@ async function main(): Promise<void> {
 			description: 'Creamy pasta with sauteed mushrooms.',
 			priceCents: 2400,
 			stock: 8,
-			categoryId: categoryBySlug.get('meals')!,
+			categoryId: getCategoryId(categoryBySlug, 'meals'),
 		},
 	];
 

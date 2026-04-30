@@ -4,6 +4,7 @@ import process from 'node:process';
 import { createApp } from './app';
 import { env } from './config/env';
 import { logger } from './config/logger';
+import { prisma } from './db/prisma';
 import { markServiceNotReady } from './runtime/readiness';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -24,6 +25,7 @@ server.listen(env.PORT, () => {
 });
 
 async function cleanupDependencies(): Promise<void> {
+	await prisma.$disconnect();
 	// Day 1 stub.
 	// Later this is where we will close:
 	// - Prisma connection
