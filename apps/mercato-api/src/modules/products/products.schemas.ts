@@ -33,3 +33,11 @@ export const productListQuerySchema = z
 export const productByIdParamsSchema = z.object({
 	id: z.string().trim().min(1),
 });
+
+export const catalogCursorPayloadSchema = z.object({
+	sortBy: productSortBySchema,
+	order: sortOrderSchema,
+	primaryValue: z.union([z.string(), z.number()]),
+	createdAt: z.string().datetime(),
+	id: z.string().min(1),
+});

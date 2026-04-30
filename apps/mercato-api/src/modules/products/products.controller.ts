@@ -7,12 +7,16 @@ export const handleListProducts: RequestHandler = async (
 	_req,
 	res,
 ): Promise<void> => {
-	res.json({ data: await listProducts(), error: null });
+	const productsList = await listProducts();
+
+	res.json({ data: productsList, error: null });
 };
 
 export const handleGetProductById: RequestHandler<ProductByIdParams> = async (
 	req,
 	res,
 ): Promise<void> => {
-	res.json({ data: await getProductById(req.params.id), error: null });
+	const currentProduct = await getProductById(req.params.id);
+
+	res.json({ data: currentProduct, error: null });
 };
