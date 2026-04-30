@@ -199,3 +199,43 @@
 - для Day 3 достаточно простого env-based подхода без усложнения secret management;
 - `docker compose` и приложение читают разные env-файлы и это важно объяснить отдельно;
 - задача убирает дублирование credentials внутри `docker-compose.yml`, но не ломает простоту Prisma setup.
+
+## 2026-04-30 · Day 4 · Lessons
+
+Статус: подготовлены инструкции, сами задания в коде не выполнялись.
+
+Что сделано:
+
+- создана папка `lessons/day_4/`;
+- создано 7 task-файлов для Day 4:
+  - `task_1.md` — validation boundary и Zod middleware для catalog queries;
+  - `task_2.md` — typed response contract и compound cursor design;
+  - `task_3.md` — `GET /api/v1/products` с filters, sorting, cursor pagination и explicit select;
+  - `task_4.md` — `GET /api/v1/products/:id` и `GET /api/v1/categories` в том же read-side стандарте;
+  - `task_5.md` — `Cache-Control`, `ETag`, `If-None-Match` для catalog endpoints;
+  - `task_6.md` — integration tests, query-count guard и smoke benchmark под Day 4 SLO;
+  - `task_7.md` — `docs/interview-notes/pagination.md` и Boss Fight offset vs cursor.
+
+На что опирались:
+
+- `CURRICULUM.md`, раздел `Day 4 — Catalog Read API: Filters, Sorting, Cursor Pagination`;
+- `CURRICULUM.md`, блоки `Production Upgrade` и `Production Upgrade V2`;
+- `lessons/README.md`, правило `Day 4+ Production Standard`;
+- текущий `PROJECT_STATE.md`, где repo все еще находится в фазе Day 2 HTTP contract и уже использует feature-based modules;
+- текущие runtime-файлы:
+  - `apps/mercato-api/src/modules/products/*`
+  - `apps/mercato-api/src/modules/categories/*`
+  - `apps/mercato-api/src/middleware/error.middleware.ts`
+  - `apps/mercato-api/prisma/schema.prisma`
+
+Какие конфликты пришлось явно разрешить:
+
+- `CURRICULUM.md` с Day 4 требует production-grade cursor pagination и richer response envelope, хотя текущий repo исторически шел через более простой Day 2 `{ data, error }` contract;
+- curriculum audit уже упоминает `deleted products excluded`, но soft delete в траектории repo появляется только на Day 5;
+- curriculum требует compound cursor `createdAt + id`, но одновременно разрешает `sortBy=name|price|createdAt`, поэтому в lesson добавлено локальное архитектурное обобщение: cursor payload хранит primary sort value плюс `createdAt + id`.
+
+Почему инструкция построена именно так:
+
+- Day 4 разбит по слоям, а не по endpoint-списку: boundary validation -> cursor contract -> query implementation -> cache semantics -> quality evidence -> interview artifact;
+- production upgrades не вынесены в абстрактные заметки, а встроены в сами tasks, чтобы урок не был "канонический минимум отдельно, реальный production отдельно";
+- явные conflict notes оставлены прямо в task-файлах, чтобы следующий автор lesson не делал вид, что в curriculum нет расхождений между идеальной и текущей локальной траекторией repo.
