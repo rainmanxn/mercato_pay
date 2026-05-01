@@ -33,3 +33,9 @@ export type PublicProductRecord = {
 		name: string;
 	};
 };
+
+export type ProductsListResponse = {
+	data: PublicProductRecord[];
+	nextCursor?: string;
+	total?: number;
+};
