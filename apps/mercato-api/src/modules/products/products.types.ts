@@ -5,6 +5,7 @@ import type {
 	productByIdParamsSchema,
 	productListQuerySchema,
 } from './products.schemas';
+import type { ProductListItem } from './products.select';
 
 export type ProductByIdParams = z.infer<typeof productByIdParamsSchema>;
 export type ProductListQuery = z.infer<typeof productListQuerySchema>;
@@ -13,25 +14,12 @@ export type ProductSortBy = 'name' | 'price' | 'createdAt';
 export type SortOrder = 'asc' | 'desc';
 export type CatalogCursorPayload = z.infer<typeof catalogCursorPayloadSchema>;
 
-export type PublicProductRecord = {
-	id: string;
-	slug: string;
-	name: string;
-	description: string | null;
-	priceCents: number;
-	currency: string;
-	stock: number;
+export type PublicProductRecord = Omit<
+	ProductListItem,
+	'createdAt' | 'updatedAt'
+> & {
 	createdAt: string;
 	updatedAt: string;
-	category: {
-		id: string;
-		slug: string;
-		name: string;
-	};
-	seller: {
-		id: string;
-		name: string;
-	};
 };
 
 export type ProductsListResponse = {

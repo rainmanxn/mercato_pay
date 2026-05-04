@@ -1,8 +1,10 @@
 import { prisma } from '../../db/prisma';
-import type { CategoryRecord } from './categories.types';
+import { categoryPublicSelect } from './categories.select';
+import type { PublicCategoryRecord } from './categories.types';
 
-export async function listCategories(): Promise<CategoryRecord[]> {
+export async function listCategories(): Promise<PublicCategoryRecord[]> {
 	return prisma.category.findMany({
-		orderBy: { name: 'asc' },
+		orderBy: [{ name: 'asc' }, { id: 'asc' }],
+		select: categoryPublicSelect,
 	});
 }
