@@ -26,12 +26,6 @@ server.listen(env.PORT, () => {
 
 async function cleanupDependencies(): Promise<void> {
 	await prisma.$disconnect();
-	// Day 1 stub.
-	// Later this is where we will close:
-	// - Prisma connection
-	// - Redis connection
-	// - BullMQ workers/queues
-	// - OpenTelemetry exporter
 }
 
 function closeHttpServer(): Promise<void> {

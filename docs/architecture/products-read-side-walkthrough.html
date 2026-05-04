@@ -1,0 +1,1516 @@
+<!doctype html>
+<html lang="ru">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1, viewport-fit=cover"
+		/>
+		<title>Mercato Pay · Products Read-Side Walkthrough</title>
+		<style>
+			:root {
+				--bg: #08111b;
+				--bg-deep: #050b12;
+				--panel: rgba(10, 18, 28, 0.82);
+				--panel-strong: rgba(13, 22, 34, 0.96);
+				--panel-soft: rgba(14, 26, 40, 0.72);
+				--text: #edf4ff;
+				--muted: #9eb0c7;
+				--line: rgba(155, 189, 255, 0.14);
+				--line-strong: rgba(155, 189, 255, 0.22);
+				--accent: #68d2ff;
+				--accent-strong: #24b5f2;
+				--accent-soft: rgba(104, 210, 255, 0.12);
+				--gold: #ffbf69;
+				--green: #7ff1b6;
+				--red: #ff8f8f;
+				--shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+				--radius-xl: 30px;
+				--radius-lg: 22px;
+				--radius-md: 16px;
+				--radius-sm: 12px;
+				--max-width: 1260px;
+			}
+
+			* {
+				box-sizing: border-box;
+			}
+
+			html {
+				scroll-behavior: smooth;
+			}
+
+			body {
+				margin: 0;
+				min-height: 100vh;
+				font-family:
+					"IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+				color: var(--text);
+				background:
+					radial-gradient(circle at top left, rgba(36, 181, 242, 0.18), transparent 28%),
+					radial-gradient(circle at 88% 12%, rgba(127, 241, 182, 0.12), transparent 24%),
+					radial-gradient(circle at bottom right, rgba(255, 191, 105, 0.1), transparent 26%),
+					linear-gradient(180deg, #071019 0%, #08111b 38%, #050b12 100%);
+				line-height: 1.65;
+			}
+
+			a {
+				color: var(--accent);
+				text-decoration: none;
+			}
+
+			a:hover {
+				text-decoration: underline;
+			}
+
+			code {
+				font-family:
+					"Iosevka Term", "SFMono-Regular", Menlo, Consolas, "Liberation Mono",
+					monospace;
+				font-size: 0.95em;
+				padding: 0.16rem 0.4rem;
+				border-radius: 0.5rem;
+				background: rgba(121, 152, 193, 0.14);
+				color: #d4e8ff;
+			}
+
+			pre {
+				margin: 0;
+				padding: 1rem 1.05rem;
+				overflow-x: auto;
+				border: 1px solid rgba(104, 210, 255, 0.14);
+				border-radius: var(--radius-md);
+				background:
+					linear-gradient(180deg, rgba(9, 16, 25, 0.98), rgba(5, 10, 17, 0.98));
+				box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
+			}
+
+			pre code {
+				padding: 0;
+				background: transparent;
+				color: #e8f3ff;
+			}
+
+			.page {
+				width: min(calc(100% - 2rem), var(--max-width));
+				margin: 0 auto;
+				padding: 1rem 0 4rem;
+			}
+
+			.hero {
+				position: relative;
+				overflow: hidden;
+				padding: 1.4rem;
+				border-radius: calc(var(--radius-xl) + 4px);
+				border: 1px solid var(--line);
+				background:
+					linear-gradient(140deg, rgba(10, 20, 33, 0.98), rgba(8, 16, 26, 0.88)),
+					var(--panel);
+				box-shadow: var(--shadow);
+			}
+
+			.hero::before {
+				content: "";
+				position: absolute;
+				inset: -20% auto auto -10%;
+				width: 22rem;
+				height: 22rem;
+				border-radius: 999px;
+				background: radial-gradient(circle, rgba(36, 181, 242, 0.22), transparent 70%);
+				pointer-events: none;
+			}
+
+			.hero::after {
+				content: "";
+				position: absolute;
+				inset: auto -5rem -7rem auto;
+				width: 24rem;
+				height: 24rem;
+				border-radius: 999px;
+				background: radial-gradient(circle, rgba(255, 191, 105, 0.14), transparent 72%);
+				pointer-events: none;
+			}
+
+			.hero-grid {
+				position: relative;
+				z-index: 1;
+				display: grid;
+				grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 0.95fr);
+				gap: 1rem;
+				align-items: start;
+			}
+
+			.kicker {
+				margin: 0 0 0.45rem;
+				font-size: 0.82rem;
+				font-weight: 700;
+				letter-spacing: 0.16em;
+				text-transform: uppercase;
+				color: var(--accent);
+			}
+
+			h1,
+			h2,
+			h3,
+			h4 {
+				margin: 0;
+				line-height: 1.08;
+			}
+
+			h1 {
+				max-width: 11ch;
+				font-size: clamp(2.2rem, 5vw, 4.9rem);
+				letter-spacing: -0.04em;
+			}
+
+			h2 {
+				font-size: clamp(1.45rem, 3vw, 2.2rem);
+				letter-spacing: -0.02em;
+			}
+
+			h3 {
+				font-size: 1.14rem;
+			}
+
+			h4 {
+				font-size: 0.96rem;
+				text-transform: uppercase;
+				letter-spacing: 0.08em;
+				color: var(--gold);
+			}
+
+			p,
+			li {
+				color: var(--muted);
+			}
+
+			.hero-copy {
+				display: grid;
+				gap: 0.95rem;
+			}
+
+			.hero-lead {
+				max-width: 62ch;
+				font-size: 1.04rem;
+			}
+
+			.badges {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.55rem;
+			}
+
+			.badge {
+				display: inline-flex;
+				align-items: center;
+				padding: 0.38rem 0.62rem;
+				border-radius: 999px;
+				background: var(--accent-soft);
+				border: 1px solid rgba(104, 210, 255, 0.14);
+				color: #d8efff;
+				font-size: 0.85rem;
+				font-weight: 700;
+			}
+
+			.summary,
+			.panel,
+			.card,
+			.step,
+			.callout,
+			.table-card {
+				border: 1px solid var(--line);
+				border-radius: var(--radius-lg);
+				background:
+					linear-gradient(180deg, rgba(12, 20, 30, 0.96), rgba(8, 16, 25, 0.9));
+				backdrop-filter: blur(18px);
+			}
+
+			.summary {
+				padding: 1rem;
+				display: grid;
+				gap: 0.75rem;
+			}
+
+			.summary-grid {
+				display: grid;
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+				gap: 0.75rem;
+			}
+
+			.summary-item {
+				padding: 0.9rem;
+				border: 1px solid rgba(155, 189, 255, 0.08);
+				border-radius: var(--radius-sm);
+				background: rgba(255, 255, 255, 0.02);
+			}
+
+			.summary-item strong {
+				display: block;
+				margin-bottom: 0.25rem;
+				color: var(--text);
+				font-size: 0.95rem;
+			}
+
+			.anchor-nav {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.55rem;
+				margin-top: 1rem;
+			}
+
+			.anchor-nav a {
+				padding: 0.45rem 0.7rem;
+				border-radius: 999px;
+				border: 1px solid rgba(155, 189, 255, 0.12);
+				background: rgba(255, 255, 255, 0.03);
+				color: #d7ecff;
+				font-size: 0.88rem;
+				font-weight: 600;
+			}
+
+			.section {
+				margin-top: 1.2rem;
+				padding: 1.15rem;
+			}
+
+			.grid-2 {
+				display: grid;
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+				gap: 1rem;
+			}
+
+			.grid-3 {
+				display: grid;
+				grid-template-columns: repeat(3, minmax(0, 1fr));
+				gap: 0.9rem;
+			}
+
+			.card,
+			.callout,
+			.table-card {
+				padding: 1rem;
+			}
+
+			.card p:last-child,
+			.callout p:last-child {
+				margin-bottom: 0;
+			}
+
+			.flowline {
+				display: grid;
+				grid-template-columns: repeat(6, minmax(0, 1fr));
+				gap: 0.8rem;
+				margin-top: 1rem;
+			}
+
+			.flow-item {
+				position: relative;
+				padding: 1rem;
+				border-radius: var(--radius-md);
+				border: 1px solid rgba(155, 189, 255, 0.11);
+				background:
+					linear-gradient(180deg, rgba(15, 26, 40, 0.94), rgba(10, 18, 28, 0.98));
+			}
+
+			.flow-item:not(:last-child)::after {
+				content: "→";
+				position: absolute;
+				right: -0.55rem;
+				top: 50%;
+				transform: translateY(-50%);
+				width: 1.2rem;
+				height: 1.2rem;
+				display: grid;
+				place-items: center;
+				border-radius: 999px;
+				background: linear-gradient(180deg, var(--accent), var(--accent-strong));
+				color: #08111b;
+				font-size: 0.76rem;
+				font-weight: 900;
+				box-shadow: 0 8px 22px rgba(36, 181, 242, 0.25);
+			}
+
+			.flow-index {
+				margin: 0 0 0.35rem;
+				font-size: 0.8rem;
+				font-weight: 700;
+				letter-spacing: 0.08em;
+				text-transform: uppercase;
+				color: var(--accent);
+			}
+
+			.steps {
+				display: grid;
+				gap: 0.9rem;
+				margin-top: 1rem;
+			}
+
+			.step {
+				display: grid;
+				grid-template-columns: auto minmax(0, 1fr);
+				gap: 1rem;
+				padding: 1rem;
+			}
+
+			.step-number {
+				width: 3.1rem;
+				height: 3.1rem;
+				display: grid;
+				place-items: center;
+				border-radius: 1rem;
+				background:
+					linear-gradient(180deg, rgba(104, 210, 255, 0.95), rgba(36, 181, 242, 0.88));
+				color: #051019;
+				font-size: 1.16rem;
+				font-weight: 900;
+				box-shadow: 0 14px 28px rgba(36, 181, 242, 0.22);
+			}
+
+			.step-body {
+				display: grid;
+				gap: 0.75rem;
+				min-width: 0;
+			}
+
+			.explain-grid {
+				display: grid;
+				grid-template-columns: repeat(3, minmax(0, 1fr));
+				gap: 0.7rem;
+			}
+
+			.explain {
+				padding: 0.8rem;
+				border-radius: var(--radius-sm);
+				border: 1px solid rgba(155, 189, 255, 0.08);
+				background: rgba(255, 255, 255, 0.02);
+			}
+
+			.explain strong {
+				display: block;
+				margin-bottom: 0.25rem;
+				color: var(--text);
+			}
+
+			.code-caption {
+				margin-top: -0.2rem;
+				font-size: 0.88rem;
+				color: #b7ccea;
+			}
+
+			.callout {
+				background:
+					linear-gradient(135deg, rgba(36, 181, 242, 0.08), rgba(9, 17, 27, 0.96));
+			}
+
+			.callout.warn {
+				background:
+					linear-gradient(135deg, rgba(255, 191, 105, 0.12), rgba(10, 18, 28, 0.96));
+			}
+
+			.callout.success {
+				background:
+					linear-gradient(135deg, rgba(127, 241, 182, 0.1), rgba(9, 17, 27, 0.96));
+			}
+
+			.mini-list {
+				margin: 0;
+				padding-left: 1rem;
+			}
+
+			.compare {
+				display: grid;
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+				gap: 1rem;
+				margin-top: 1rem;
+			}
+
+			table {
+				width: 100%;
+				border-collapse: collapse;
+				font-size: 0.95rem;
+			}
+
+			th,
+			td {
+				padding: 0.85rem 0.7rem;
+				border-top: 1px solid rgba(155, 189, 255, 0.1);
+				text-align: left;
+				vertical-align: top;
+			}
+
+			th {
+				color: var(--text);
+				font-weight: 700;
+			}
+
+			.footer {
+				margin-top: 1.2rem;
+				padding: 1rem 1.1rem;
+				border-top: 1px solid var(--line);
+				color: var(--muted);
+				font-size: 0.94rem;
+			}
+
+			@media (max-width: 1140px) {
+				.flowline {
+					grid-template-columns: repeat(3, minmax(0, 1fr));
+				}
+
+				.flow-item:nth-child(3)::after,
+				.flow-item:nth-child(6)::after {
+					display: none;
+				}
+			}
+
+			@media (max-width: 900px) {
+				.page {
+					width: min(calc(100% - 1rem), var(--max-width));
+				}
+
+				.hero-grid,
+				.grid-2,
+				.grid-3,
+				.compare,
+				.explain-grid {
+					grid-template-columns: 1fr;
+				}
+
+				.summary-grid {
+					grid-template-columns: 1fr;
+				}
+			}
+
+			@media (max-width: 760px) {
+				.hero {
+					padding: 1rem;
+					border-radius: 1.5rem;
+				}
+
+				.flowline {
+					grid-template-columns: 1fr;
+				}
+
+				.flow-item::after {
+					display: none;
+				}
+
+				.step {
+					grid-template-columns: 1fr;
+				}
+
+				.step-number {
+					width: 2.6rem;
+					height: 2.6rem;
+					border-radius: 0.85rem;
+				}
+
+				pre {
+					padding: 0.9rem;
+					font-size: 0.92rem;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<div class="page">
+			<header class="hero">
+				<div class="hero-grid">
+					<div class="hero-copy">
+						<p class="kicker">Mercato API · Read-Side Deep Dive</p>
+						<h1>Как живёт `GET /api/v1/products`</h1>
+						<p class="hero-lead">
+							Этот файл нужен, чтобы восстановить целостную картину в голове:
+							от момента, когда клиент отправил query-параметры, до момента,
+							когда Prisma сходил в базу и controller вернул JSON-ответ.
+						</p>
+						<p class="hero-lead">
+							Ниже всё разобрано очень подробно: что происходит, в каком файле,
+							зачем это сделано именно так, и как по этой схеме собрать
+							следующий похожий endpoint.
+						</p>
+						<div class="badges">
+							<span class="badge">Router</span>
+							<span class="badge">Validation</span>
+							<span class="badge">Controller</span>
+							<span class="badge">Service</span>
+							<span class="badge">Prisma</span>
+							<span class="badge">Cursor Pagination</span>
+							<span class="badge">Explicit Select</span>
+							<span class="badge">Deterministic Ordering</span>
+						</div>
+						<nav class="anchor-nav">
+							<a href="#done">Что уже сделано</a>
+							<a href="#flow">Общий поток</a>
+							<a href="#steps">Шаги</a>
+							<a href="#cursor">Курсоры</a>
+							<a href="#files">Файлы</a>
+							<a href="#template">Шаблон для нового роутa</a>
+						</nav>
+					</div>
+
+					<aside class="summary">
+						<h3>Главная мысль</h3>
+						<p>
+							Нужно держать в голове не один огромный файл, а конвейер из маленьких
+							этапов. Каждый этап решает одну задачу.
+						</p>
+						<div class="summary-grid">
+							<div class="summary-item">
+								<strong>Вход</strong>
+								<p>URL query сначала валидируется и приводится к typed объекту.</p>
+							</div>
+							<div class="summary-item">
+								<strong>Середина</strong>
+								<p>Service превращает typed query в Prisma query.</p>
+							</div>
+							<div class="summary-item">
+								<strong>База</strong>
+								<p>Prisma получает <code>where</code>, <code>orderBy</code>, <code>take</code>, <code>select</code>.</p>
+							</div>
+							<div class="summary-item">
+								<strong>Выход</strong>
+								<p>Результат мапится в публичный API contract и уходит в JSON.</p>
+							</div>
+						</div>
+					</aside>
+				</div>
+			</header>
+
+			<section class="section panel" id="done">
+				<h2>Что уже сделано в проекте</h2>
+				<div class="grid-3" style="margin-top: 1rem">
+					<div class="card">
+						<h3>1. Валидация query</h3>
+						<p>
+							Есть Zod-схема, которая описывает допустимые query-параметры:
+							<code>limit</code>, <code>cursor</code>, <code>category</code>,
+							<code>seller</code>, <code>minPrice</code>, <code>maxPrice</code>,
+							<code>sortBy</code>, <code>order</code>, <code>search</code>.
+						</p>
+					</div>
+					<div class="card">
+						<h3>2. Фильтрация и сортировка</h3>
+						<p>
+							Service больше не ходит в БД “как попало”. Он собирает нормальный
+							<code>where</code> и deterministic <code>orderBy</code>.
+						</p>
+					</div>
+					<div class="card">
+						<h3>3. Курсорная пагинация</h3>
+						<p>
+							Используется схема <code>limit + 1</code>, <code>nextCursor</code> и
+							условие “продолжить после последней отданной записи”.
+						</p>
+					</div>
+					<div class="card">
+						<h3>4. Явный select</h3>
+						<p>
+							Список товаров больше не тянет всю модель Prisma целиком. Берутся
+							только публичные поля, которые реально нужны ответу.
+						</p>
+					</div>
+					<div class="card">
+						<h3>5. Маппинг DTO</h3>
+						<p>
+							Prisma возвращает <code>Date</code>, а API должен отдавать строку.
+							Поэтому есть отдельный mapper на boundary.
+						</p>
+					</div>
+					<div class="card">
+						<h3>6. Рефакторинг по ролям</h3>
+						<p>
+							Логика разложена по файлам: router, schemas, controller, service,
+							query helpers, cursor helpers, select, mapper.
+						</p>
+					</div>
+				</div>
+			</section>
+
+			<section class="section panel" id="flow">
+				<h2>Общий поток запроса</h2>
+				<p>
+					Вот самый короткий способ увидеть весь маршрут сразу. Сначала посмотрите
+					на это сверху, потом ниже будет разбор каждого блока подробно.
+				</p>
+				<div class="flowline">
+					<div class="flow-item">
+						<p class="flow-index">1. Client</p>
+						<strong>Клиент формирует URL</strong>
+						<p><code>/api/v1/products?limit=2&amp;sortBy=price&amp;order=asc</code></p>
+					</div>
+					<div class="flow-item">
+						<p class="flow-index">2. Router</p>
+						<strong>Express находит роут</strong>
+						<p>Вызывает validation middleware, потом controller.</p>
+					</div>
+					<div class="flow-item">
+						<p class="flow-index">3. Validation</p>
+						<strong>Zod парсит query</strong>
+						<p>Проверяет поля, ставит дефолты, приводит типы.</p>
+					</div>
+					<div class="flow-item">
+						<p class="flow-index">4. Controller</p>
+						<strong>Передаёт typed query в service</strong>
+						<p>Сам не строит ни фильтры, ни SQL-подобную логику.</p>
+					</div>
+					<div class="flow-item">
+						<p class="flow-index">5. Service</p>
+						<strong>Собирает Prisma query</strong>
+						<p><code>where</code>, <code>orderBy</code>, <code>take</code>, <code>select</code>, <code>total</code>.</p>
+					</div>
+					<div class="flow-item">
+						<p class="flow-index">6. DB</p>
+						<strong>Prisma идёт в PostgreSQL</strong>
+						<p>Rows приходят назад, мапятся в API-формат и уходят в JSON.</p>
+					</div>
+				</div>
+			</section>
+
+			<section class="section panel" id="steps">
+				<h2>Пошаговый разбор: что, зачем и почему</h2>
+				<div class="steps">
+					<article class="step">
+						<div class="step-number">01</div>
+						<div class="step-body">
+							<h3>Клиент делает HTTP-запрос</h3>
+							<p>
+								Начинается всё с обычного URL. Например:
+							</p>
+							<pre><code>GET /api/v1/products?limit=2&amp;sortBy=createdAt&amp;order=desc</code></pre>
+							<p class="code-caption">
+								Пока это просто строка. В ней нет typed query, нет Prisma, нет
+								готового фильтра для базы.
+							</p>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Пользователь или фронтенд формирует HTTP query-параметры.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы описать: сколько записей нужно, как сортировать, какие фильтры включить.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему это важно</strong>
+									<p>Дальше весь backend будет лишь интерпретировать этот входной запрос.</p>
+								</div>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">02</div>
+						<div class="step-body">
+							<h3>Router направляет запрос в нужный pipeline</h3>
+							<p>
+								Файл <code>products.router.ts</code> говорит Express, что делать с
+								<code>GET /api/v1/products</code>.
+							</p>
+							<pre><code>productsRouter.get(
+  '/',
+  validate({ query: productListQuerySchema }),
+  handleListProducts,
+);</code></pre>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Роут связывается сначала с middleware валидации, потом с controller.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы controller никогда не работал с сырым, непроверенным запросом.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему именно так</strong>
+									<p>Это отделяет HTTP wiring от бизнес-логики и упрощает поддержку.</p>
+								</div>
+							</div>
+							<div class="callout">
+								<h4>Важная мысль</h4>
+								<p>
+									Router не строит фильтры и не знает ничего о Prisma. Его задача:
+									связать URL с правильной цепочкой обработки.
+								</p>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">03</div>
+						<div class="step-body">
+							<h3>Zod валидация превращает строку в typed query</h3>
+							<p>
+								Правила описаны в <code>products.schemas.ts</code>.
+							</p>
+							<pre><code>export const productListQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+    cursor: z.string().min(1).optional(),
+    category: z.string().trim().min(1).optional(),
+    seller: z.string().trim().min(1).optional(),
+    minPrice: z.coerce.number().int().min(0).optional(),
+    maxPrice: z.coerce.number().int().min(0).optional(),
+    sortBy: productSortBySchema.optional().default('createdAt'),
+    order: sortOrderSchema.optional().default('desc'),
+    search: z.string().trim().min(1).max(120).optional(),
+  })</code></pre>
+							<p class="code-caption">
+								Схема не просто “проверяет”. Она ещё и приводит типы через
+								<code>coerce</code>, и подставляет дефолты.
+							</p>
+							<div class="compare">
+								<div class="callout warn">
+									<h4>До валидации</h4>
+									<p>
+										Всё приходит строками. Даже <code>limit=2</code> и
+										<code>minPrice=100</code> это строки из URL.
+									</p>
+								</div>
+								<div class="callout success">
+									<h4>После валидации</h4>
+									<p>
+										Получаем нормальный объект:
+										<code>{ limit: 2, sortBy: 'createdAt', order: 'desc' }</code>.
+									</p>
+								</div>
+							</div>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Сырые query-строки проходят через Zod schema и становятся предсказуемым объектом.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы дальше код не делал ручные <code>Number(...)</code>, if-ы и самодельные проверки.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему так надёжнее</strong>
+									<p>Ошибка останавливается на boundary, а не всплывает глубже в service или в БД.</p>
+								</div>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">04</div>
+						<div class="step-body">
+							<h3>Controller получает уже валидированный query</h3>
+							<p>
+								Теперь запрос попадает в <code>products.controller.ts</code>.
+							</p>
+							<pre><code>const query = res.locals.validated.query as ProductListQuery;
+const productsList = await listProducts(query);
+
+res.json({
+  apiVersion: 'v1',
+  ...productsList,
+  error: null,
+  requestId: res.locals.requestId,
+});</code></pre>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Controller забирает typed query, вызывает service и возвращает JSON.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Он остаётся тонким и не дублирует логику query building.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему это хорошо</strong>
+									<p>Controller легко читать: вход, вызов use case, выход.</p>
+								</div>
+							</div>
+							<div class="callout">
+								<h4>Хорошее правило</h4>
+								<p>
+									Если controller начал сам собирать <code>where</code>,
+									<code>orderBy</code>, курсоры и маппинг, значит границы
+									ответственности поплыли.
+								</p>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">05</div>
+						<div class="step-body">
+							<h3>Service запускает основной сценарий чтения списка</h3>
+							<p>
+								В <code>products.service.ts</code> сервис выглядит как последовательность
+								понятных шагов.
+							</p>
+							<pre><code>const cursorPayload = parseCatalogCursor(query);
+const where = buildProductsWhere(query, cursorPayload);
+const total =
+  query.cursor === undefined
+    ? await prisma.product.count({ where })
+    : undefined;
+const orderBy = buildProductsOrderBy(query);</code></pre>
+							<p class="code-caption">
+								Это хороший признак. Service читается как story: распарсили курсор,
+								собрали фильтры, посчитали total при необходимости, собрали сортировку.
+							</p>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Service дирижирует use case, но не держит весь низкоуровневый код внутри себя.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы файл сервиса оставался читаемым даже когда логика endpoint растёт.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему это production-friendly</strong>
+									<p>В больших кодовых базах сервисы должны описывать сценарий, а не тонуть в деталях.</p>
+								</div>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">06</div>
+						<div class="step-body">
+							<h3>Курсор сначала проверяется и декодируется</h3>
+							<p>
+								Файл <code>products.cursor.ts</code> отвечает за работу с курсорами.
+							</p>
+							<pre><code>export function parseCatalogCursor(
+  query: ProductListQuery,
+): CatalogCursorPayload | null {
+  if (!query.cursor) {
+    return null;
+  }
+
+  const payload = decodeCatalogCursor(query.cursor);
+
+  if (payload.sortBy !== query.sortBy || payload.order !== query.order) {
+    throw new ValidationError('Cursor does not match requested sorting', {
+      code: 'CURSOR_SORT_MISMATCH',
+    });
+  }
+
+  return payload;
+}</code></pre>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Если курсор есть, он распаковывается из base64url и валидируется через Zod.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы backend точно знал, что курсор не битый и соответствует текущей сортировке.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему это критично</strong>
+									<p>Иначе можно запросить страницу со старым курсором от другой сортировки и получить поломанный результат.</p>
+								</div>
+							</div>
+							<div class="callout warn">
+								<h4>Запомнить</h4>
+								<p>
+									Курсор не может жить отдельно от сортировки. Он описывает
+									позицию внутри конкретного порядка.
+								</p>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">07</div>
+						<div class="step-body">
+							<h3>buildProductsWhere собирает все фильтры в один Prisma where</h3>
+							<p>
+								В <code>products.query.ts</code> есть helper:
+							</p>
+							<pre><code>export function buildProductsWhere(
+  query: ProductListQuery,
+  cursorPayload: CatalogCursorPayload | null,
+): Prisma.ProductWhereInput {
+  const and: Prisma.ProductWhereInput[] = [];
+
+  if (query.category) {
+    and.push({
+      category: {
+        slug: query.category,
+      },
+    });
+  }
+
+  if (query.seller) {
+    and.push({ sellerId: query.seller });
+  }</code></pre>
+							<p class="code-caption">
+								Функция постепенно добавляет условия в массив <code>AND</code>.
+							</p>
+							<div class="grid-2">
+								<div class="card">
+									<h3>Какие фильтры входят</h3>
+									<ul class="mini-list">
+										<li><code>category.slug</code></li>
+										<li><code>sellerId</code></li>
+										<li>диапазон по <code>priceCents</code></li>
+										<li>поиск по <code>name</code> и <code>description</code></li>
+										<li>cursor-based ограничение</li>
+									</ul>
+								</div>
+								<div class="card">
+									<h3>Почему через helper</h3>
+									<p>
+										Так service не разрастается и не смешивает orchestration с деталями
+										Prisma-условий.
+									</p>
+								</div>
+							</div>
+							<div class="callout">
+								<h4>Важная мысль</h4>
+								<p>
+									<code>where</code> это ответ на вопрос: “какие строки вообще имеют
+									право участвовать в выдаче”.
+								</p>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">08</div>
+						<div class="step-body">
+							<h3>Сортировка строится детерминированно</h3>
+							<p>
+								В том же <code>products.query.ts</code> есть:
+							</p>
+							<pre><code>export function buildProductsOrderBy(
+  query: ProductListQuery,
+): Prisma.ProductOrderByWithRelationInput[] {
+  const direction = query.order;
+
+  if (query.sortBy === 'price') {
+    return [
+      { priceCents: direction },
+      { createdAt: direction },
+      { id: direction },
+    ];
+  }</code></pre>
+							<p class="code-caption">
+								Это deterministic ordering. Не один <code>orderBy</code>, а цепочка.
+							</p>
+							<div class="compare">
+								<div class="callout warn">
+									<h4>Плохой вариант</h4>
+									<p>
+										<code>{ priceCents: 'asc' }</code> не стабилен. У нескольких товаров
+										может быть одинаковая цена.
+									</p>
+								</div>
+								<div class="callout success">
+									<h4>Хороший вариант</h4>
+									<p>
+										<code>[{ priceCents }, { createdAt }, { id }]</code> гарантирует один и тот же порядок.
+									</p>
+								</div>
+							</div>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>К основному полю сортировки добавляются tie-breakers.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы одинаковые значения не отдавались в случайном порядке.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему особенно важно для cursor pagination</strong>
+									<p>Курсор может работать корректно только если порядок строк полностью стабилен.</p>
+								</div>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">09</div>
+						<div class="step-body">
+							<h3>CursorWhere добавляет “продолжить после этой записи”</h3>
+							<p>
+								Это самый тонкий момент всей пагинации. Например для
+								<code>createdAt</code> используется такая логика:
+							</p>
+							<pre><code>return {
+  OR: [
+    { createdAt: { lt: cursorCreatedAt } },
+    {
+      AND: [
+        { createdAt: cursorCreatedAt },
+        { id: { lt: cursorPayload.id } },
+      ],
+    },
+  ],
+};</code></pre>
+							<p class="code-caption">
+								Этот кусок означает: “дай записи позже или раньше курсора
+								в зависимости от order, а если время одинаковое, сравнивай по id”.
+							</p>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Курсор превращается в дополнительное условие внутри <code>where</code>.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы следующая страница начиналась не сначала, а после последней записи предыдущей страницы.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему это не offset</strong>
+									<p>Мы не говорим “пропусти первые N записей”, мы говорим “продолжай после этой конкретной позиции”.</p>
+								</div>
+							</div>
+							<div class="callout warn">
+								<h4>Критическая связка</h4>
+								<p>
+									CursorWhere должен совпадать с логикой <code>orderBy</code>. Если
+									сортируете по <code>price + createdAt + id</code>, то и курсор
+									должен продолжать именно по этой же цепочке.
+								</p>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">10</div>
+						<div class="step-body">
+							<h3>total считается только для первой страницы</h3>
+							<p>
+								В service есть отдельное решение:
+							</p>
+							<pre><code>const total =
+  query.cursor === undefined
+    ? await prisma.product.count({ where })
+    : undefined;</code></pre>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Если курсора нет, идёт <code>count()</code>. Если курсор есть, поле <code>total</code> не считается.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>На первой странице фронту часто нужен общий размер результата.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему не всегда</strong>
+									<p>Постоянный <code>count()</code> на каждой странице удорожает endpoint без реальной пользы.</p>
+								</div>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">11</div>
+						<div class="step-body">
+							<h3>Explicit select ограничивает shape данных</h3>
+							<p>
+								Файл <code>products.select.ts</code> задаёт публичную проекцию:
+							</p>
+							<pre><code>export const productPublicSelect = {
+  id: true,
+  slug: true,
+  name: true,
+  description: true,
+  priceCents: true,
+  currency: true,
+  stock: true,
+  createdAt: true,
+  updatedAt: true,
+  category: {
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+    },
+  },
+  seller: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+} satisfies Prisma.ProductSelect;</code></pre>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Явно перечисляются поля, которые endpoint имеет право вытащить из БД.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы не тащить всю Prisma-модель и не зависеть от DB schema целиком.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему это production-relevant</strong>
+									<p>Легче контролировать over-fetching, API contract и relation loading.</p>
+								</div>
+							</div>
+							<div class="callout success">
+								<h4>Простое правило</h4>
+								<p>
+									Если endpoint публичный, почти всегда лучше явный
+									<code>select</code>, чем “верни всё, что есть в модели”.
+								</p>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">12</div>
+						<div class="step-body">
+							<h3>Prisma выполняет основной query</h3>
+							<p>
+								Когда все куски готовы, service вызывает:
+							</p>
+							<pre><code>const rows = await prisma.product.findMany({
+  where,
+  orderBy,
+  take: query.limit + 1,
+  select: productPublicSelect,
+});</code></pre>
+							<p class="code-caption">
+								Это центральная точка. Здесь все собранные ранее решения реально
+								превращаются в запрос к базе.
+							</p>
+							<div class="grid-2">
+								<div class="card">
+									<h3>Что означает каждый параметр</h3>
+									<ul class="mini-list">
+										<li><code>where</code> — кто проходит по фильтрам</li>
+										<li><code>orderBy</code> — в каком порядке возвращать</li>
+										<li><code>take</code> — сколько записей просить</li>
+										<li><code>select</code> — какие поля вообще тянуть</li>
+									</ul>
+								</div>
+								<div class="card">
+									<h3>Почему это удобно</h3>
+									<p>
+										Все решения по endpoint сходятся в одном месте, и его легко дебажить.
+									</p>
+								</div>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">13</div>
+						<div class="step-body">
+							<h3>Схема limit + 1 определяет, есть ли следующая страница</h3>
+							<p>
+								Сервис просит не <code>limit</code>, а <code>limit + 1</code>.
+							</p>
+							<pre><code>const hasNextPage = rows.length &gt; query.limit;
+const pageRows = hasNextPage ? rows.slice(0, query.limit) : rows;
+const lastItem = pageRows.at(-1);</code></pre>
+							<div class="compare">
+								<div class="callout">
+									<h4>Пример</h4>
+									<p>
+										Если клиент просит <code>limit=2</code>, backend запрашивает
+										<code>3</code> записи.
+									</p>
+								</div>
+								<div class="callout success">
+									<h4>Что это даёт</h4>
+									<p>
+										Третья запись не отдаётся клиенту. Она нужна только как доказательство,
+										что дальше ещё есть данные.
+									</p>
+								</div>
+							</div>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Проверяется, больше ли пришло записей, чем реально нужно отдать.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы узнать, нужно ли вообще отдавать <code>nextCursor</code>.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему это лучше отдельного запроса</strong>
+									<p>Не нужен дополнительный “existence query” только ради проверки следующей страницы.</p>
+								</div>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">14</div>
+						<div class="step-body">
+							<h3>nextCursor строится по последней реально отданной записи</h3>
+							<p>
+								В <code>products.cursor.ts</code> есть:
+							</p>
+							<pre><code>export function buildNextCursor(
+  product: ProductListItem,
+  query: ProductListQuery,
+): string {
+  const primaryValue =
+    query.sortBy === 'price'
+      ? product.priceCents
+      : query.sortBy === 'name'
+        ? product.name
+        : product.createdAt.toISOString();
+
+  return encodeCatalogCursor({
+    sortBy: query.sortBy,
+    order: query.order,
+    primaryValue,
+    createdAt: product.createdAt.toISOString(),
+    id: product.id,
+  });
+}</code></pre>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Берутся ключевые поля последней записи страницы и кодируются в курсор.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы следующий запрос мог продолжить выдачу строго после этой записи.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему не по “лишней” записи</strong>
+									<p>Иначе следующая страница перескочит одну запись и нарушит поток данных.</p>
+								</div>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">15</div>
+						<div class="step-body">
+							<h3>Mapper превращает DB shape в API shape</h3>
+							<p>
+								В <code>products.mapper.ts</code> есть boundary-мэппинг:
+							</p>
+							<pre><code>export function mapProductToPublicRecord(
+  product: ProductListItem,
+): PublicProductRecord {
+  return {
+    ...product,
+    createdAt: product.createdAt.toISOString(),
+    updatedAt: product.updatedAt.toISOString(),
+  };
+}</code></pre>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Prisma row преобразуется в публичную DTO-форму для API.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы API возвращал ровно тот формат, который обещают типы и контракт.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему нужен отдельный mapper</strong>
+									<p>Так service не смешивает чтение из БД с сериализацией публичного ответа.</p>
+								</div>
+							</div>
+							<div class="callout">
+								<h4>Спокойно насчёт производительности</h4>
+								<p>
+									Этот <code>map</code> не проблема. При ограничении
+									<code>limit &lt;= 100</code> его стоимость ничтожна по сравнению с
+									самим походом в базу.
+								</p>
+							</div>
+						</div>
+					</article>
+
+					<article class="step">
+						<div class="step-number">16</div>
+						<div class="step-body">
+							<h3>Controller возвращает финальный JSON</h3>
+							<p>
+								После работы service controller просто заворачивает результат в
+								HTTP response:
+							</p>
+							<pre><code>{
+  apiVersion: 'v1',
+  data,
+  nextCursor?,
+  total?,
+  error: null,
+  requestId,
+}</code></pre>
+							<div class="explain-grid">
+								<div class="explain">
+									<strong>Что делается</strong>
+									<p>Сформированный результат уходит клиенту в единообразном envelope.</p>
+								</div>
+								<div class="explain">
+									<strong>Зачем</strong>
+									<p>Чтобы API-ответ был предсказуем: данные, курсор, total, requestId.</p>
+								</div>
+								<div class="explain">
+									<strong>Почему это финальная стадия</strong>
+									<p>На этом шаге backend заканчивает весь цикл обработки запроса.</p>
+								</div>
+							</div>
+						</div>
+					</article>
+				</div>
+			</section>
+
+			<section class="section panel" id="cursor">
+				<h2>Как думать о курсоре без путаницы</h2>
+				<div class="grid-2" style="margin-top: 1rem">
+					<div class="callout">
+						<h3>Ментальная модель</h3>
+						<p>
+							Курсор это не номер страницы. Это “указатель на последнюю запись,
+							которую уже показали клиенту”.
+						</p>
+						<p>
+							Следующий запрос говорит: “дай всё, что идёт после этой записи,
+							если смотреть на данные через текущую сортировку”.
+						</p>
+					</div>
+					<div class="callout warn">
+						<h3>Почему курсор нельзя оторвать от sortBy/order</h3>
+						<p>
+							Если одна и та же запись лежит в разных местах при разных
+							сортировках, то курсор без привязки к сортировке теряет смысл.
+						</p>
+						<p>
+							Поэтому в payload курсора лежат и <code>sortBy</code>, и
+							<code>order</code>, и service проверяет их совпадение.
+						</p>
+					</div>
+				</div>
+
+				<div class="table-card" style="margin-top: 1rem">
+					<h3>Связка между сортировкой и курсором</h3>
+					<table>
+						<thead>
+							<tr>
+								<th>sortBy</th>
+								<th>orderBy chain</th>
+								<th>Что курсор должен помнить</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td><code>createdAt</code></td>
+								<td><code>createdAt + id</code></td>
+								<td><code>createdAt</code> и <code>id</code></td>
+							</tr>
+							<tr>
+								<td><code>price</code></td>
+								<td><code>priceCents + createdAt + id</code></td>
+								<td><code>primaryValue=priceCents</code>, <code>createdAt</code>, <code>id</code></td>
+							</tr>
+							<tr>
+								<td><code>name</code></td>
+								<td><code>name + createdAt + id</code></td>
+								<td><code>primaryValue=name</code>, <code>createdAt</code>, <code>id</code></td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+
+			<section class="section panel" id="files">
+				<h2>Карта файлов и их ролей</h2>
+				<div class="table-card" style="margin-top: 1rem">
+					<table>
+						<thead>
+							<tr>
+								<th>Файл</th>
+								<th>Что в нём живёт</th>
+								<th>Почему вынесено отдельно</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td><code>products.router.ts</code></td>
+								<td>Связь URL → validation → controller</td>
+								<td>HTTP wiring не должен смешиваться с бизнес-логикой</td>
+							</tr>
+							<tr>
+								<td><code>products.schemas.ts</code></td>
+								<td>Zod-схемы query, params, cursor payload</td>
+								<td>Validation boundary это отдельная ответственность</td>
+							</tr>
+							<tr>
+								<td><code>products.controller.ts</code></td>
+								<td>Тонкий HTTP слой</td>
+								<td>Controller должен быть коротким и предсказуемым</td>
+							</tr>
+							<tr>
+								<td><code>products.service.ts</code></td>
+								<td>Orchestration use case</td>
+								<td>Читается как сценарий, а не как свалка helper-ов</td>
+							</tr>
+							<tr>
+								<td><code>products.query.ts</code></td>
+								<td><code>where</code>, <code>orderBy</code>, cursorWhere</td>
+								<td>Prisma query composition лучше держать отдельно</td>
+							</tr>
+							<tr>
+								<td><code>products.cursor.ts</code></td>
+								<td>encode/decode/validate/buildNextCursor</td>
+								<td>Вся cursor-семантика лежит в одном месте</td>
+							</tr>
+							<tr>
+								<td><code>products.select.ts</code></td>
+								<td>Публичный Prisma select</td>
+								<td>Легче видеть data contract и relation loading</td>
+							</tr>
+							<tr>
+								<td><code>products.mapper.ts</code></td>
+								<td>Преобразование Prisma row → API DTO</td>
+								<td>Boundary mapping лучше не держать в service inline</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+
+			<section class="section panel" id="template">
+				<h2>Как по этой схеме сделать ещё один похожий роут</h2>
+				<div class="grid-2" style="margin-top: 1rem">
+					<div class="card">
+						<h3>Порядок действий</h3>
+						<ol class="mini-list">
+							<li>Опишите query schema в Zod.</li>
+							<li>Подключите <code>validate({ query: ... })</code> в router.</li>
+							<li>Сделайте тонкий controller, который просто вызывает service.</li>
+							<li>В service примите typed query, а не raw request.</li>
+							<li>Вынесите сборку <code>where</code> в helper.</li>
+							<li>Сделайте deterministic <code>orderBy</code>.</li>
+							<li>Если нужна cursor pagination, стройте cursorWhere из тех же sort keys.</li>
+							<li>Используйте explicit <code>select</code>.</li>
+							<li>Запрашивайте <code>limit + 1</code>.</li>
+							<li>Мапьте DB rows в public DTO на boundary.</li>
+						</ol>
+					</div>
+					<div class="callout success">
+						<h3>Одна фраза, которую стоит запомнить</h3>
+						<p>
+							<strong>
+								Controller принимает typed query, service собирает Prisma query,
+								Prisma возвращает rows, mapper превращает rows в API response.
+							</strong>
+						</p>
+						<p>
+							Если держать в голове эту схему, остальные детали раскладываются
+							по местам намного проще.
+						</p>
+					</div>
+				</div>
+			</section>
+
+			<footer class="footer">
+				Локальная учебная карта для текущей реализации
+				<code>GET /api/v1/products</code>. Её можно использовать как reference,
+				когда будете собирать следующий read-side endpoint с фильтрами,
+				сортировкой, курсорами и Prisma.
+			</footer>
+		</div>
+	</body>
+</html>

@@ -12,6 +12,12 @@ export function errorMiddleware(
 	const requestId = req.id ?? res.locals.requestId ?? 'unknown';
 
 	if (error instanceof AppError) {
+		const level = error.statusCode >= 500 ? 'error' : 'warn';
+		logger[level](
+			{ requestId, code: error.code, statusCode: error.statusCode },
+			error.message,
+		);
+
 		res.status(error.statusCode).json({
 			error: {
 				code: error.code,
@@ -23,13 +29,7 @@ export function errorMiddleware(
 		return;
 	}
 
-	logger.error(
-		{
-			requestId,
-			error,
-		},
-		'Unhandled application error',
-	);
+	logger.error({ requestId, err: error }, 'Unhandled application error');
 
 	res.status(500).json({
 		error: {

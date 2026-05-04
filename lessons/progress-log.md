@@ -2,6 +2,59 @@
 
 Этот файл хранит общий журнал учебного прогресса по заданиям. Идея простая: после каждого запроса сохранять не только результат, но и контекст принятого решения, чтобы в следующих заданиях можно было быстро восстановить что уже сделано, как и почему.
 
+## 2026-05-04 · Production Audit — Day 4 Hardening
+
+Статус: изменения внесены в код и полностью задокументированы.
+
+### Что сделано
+
+Проведён сквозной production audit API-слоя. Выявлено и исправлено 12 проблем в реальном коде:
+
+**Утечка данных (критично)**
+- `getProductById` возвращал полную Prisma-модель `Product` с внутренними FK-полями `sellerId`, `categoryId`. Исправлено: теперь использует `productPublicSelect` + `mapProductToPublicRecord`.
+- `handleGetProductById` читал `req.params.id` напрямую в обход `validate`-middleware. Исправлено: читает из `res.locals.validated.params`.
+
+**Безопасность**
+- `x-request-id` принимал любые строки от клиента. Исправлено: принимается только UUID-формат.
+- `express.json()` не имел лимита тела. Исправлено: `{ limit: '256kb' }`.
+
+**Консистентность API**
+- `handleGetProductById` и `handleListCategories` не включали `apiVersion` и `requestId` в ответ. Исправлено.
+- Не было catch-all для неизвестных роутов — Express отдавал HTML. Исправлено: создан `not-found.middleware.ts`.
+
+**Наблюдаемость**
+- `AppError` не логировались. Исправлено: `warn` для 4xx, `error` для 5xx.
+- Unhandled errors логировались без stack trace. Исправлено: ключ `err:` для Pino-сериализации.
+
+**Корректность**
+- DB health check был заглушкой `delay(20)`. Исправлено: реальный `prisma.$queryRaw\`SELECT 1\``.
+- `productByIdParamsSchema` принимал любую строку для `id`. Исправлено: `z.string().uuid()`.
+- Устаревшие комментарии `// Day 1 stub` в `main.ts`. Удалены.
+
+**База данных**
+- Отсутствовали составные индексы для cursor pagination. Добавлено: `(createdAt, id)`, `(priceCents, createdAt, id)`, `(name, createdAt, id)`.
+- Добавлены скрипты `db:seed`, `db:migrate`, `db:migrate:deploy`, `db:generate`, `lint:fix` в `package.json`.
+
+### Документация обновлена
+
+- `docs/architecture/api-contract.md` — добавлены: envelope-правила, UUID-правило для request-id, JSON body limit, правило validated params, public select rule, 404-правило, error logging levels.
+- `docs/architecture/domain-model-v1.md` — добавлен раздел Index Strategy с таблицей всех индексов и правилом для новых sort keys.
+- `docs/architecture/production-hardening.md` — создан новый ADR, фиксирующий все 10 решений аудита с мотивацией и правилами для будущих фич.
+- `PROJECT_STATE.md` — обновлён список файлов, working features, known gaps и команды.
+- `lessons/README.md` — добавлен раздел Production Hardening Invariants с 8 правилами, которые обязательны для всех будущих задач.
+
+### На что опирались
+
+- Принципы: no internal data in public API, validate at the boundary, consistent response contract, immutable request ID.
+- Практики: production audit approach крупных API-команд (Stripe, GitHub, Shopify API patterns).
+
+### Ключевые решения
+
+- Не добавлять `helmet` и rate-limiting сейчас — они требуют новых зависимостей и относятся к более позднему этапу (Day 5+ security layer).
+- Не менять Redis health check — Redis не интегрирован, заглушка честно задокументирована.
+- `256kb` JSON limit — достаточно для каталога, защищает от DoS, не ломает легитимные запросы.
+- Composite index `(sortColumn, createdAt, id)` — минимально необходимое покрытие для compound cursor WHERE-clause в PostgreSQL.
+
 ## 2026-04-28 · Day 2 · Task 1
 
 Статус: подготовлена инструкция, само задание в коде не выполнялось.

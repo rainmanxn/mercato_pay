@@ -77,6 +77,50 @@ From Day 4 onward, lesson tasks must include the production rubric from `CURRICU
 
 Also apply relevant cross-cutting invariants: RFC 7807 errors, timeouts, state machines, outbox, locks, cache consistency, data classification, audit logs, timezone discipline, migration safety, retry budgets, degradation strategy, and SLOs.
 
+## Production Hardening Invariants
+
+The following rules are **permanent project-level invariants**, established after the Day 4 production audit. Every lesson task and implementation must respect them. They are documented in full in `docs/architecture/production-hardening.md` and `docs/architecture/api-contract.md`.
+
+### Validated Params Rule
+Controllers always read from `res.locals.validated` — never from `req.params`, `req.query`, or `req.body` directly. Reading raw values bypasses Zod validation.
+
+### Public Select Rule
+Services never return raw Prisma models. Every entity fetch uses an explicit `select` object + a mapper function. This prevents FK columns (`sellerId`, `categoryId`) from appearing in API responses.
+
+File naming convention:
+```
+<feature>.select.ts   — defines the Prisma select object and its inferred type
+<feature>.mapper.ts   — converts DB types to API types (Date → ISO string, etc.)
+```
+
+### Response Envelope Rule
+Every handler returns the same envelope. No exceptions:
+```json
+{
+  "apiVersion": "v1",
+  "data": ...,
+  "error": null,
+  "requestId": "uuid"
+}
+```
+
+### Request ID Rule
+`x-request-id` from the client is accepted only if it is a valid UUID. Otherwise a new UUID is generated. Arbitrary strings must not flow into logs.
+
+### JSON Body Limit
+`express.json({ limit: '256kb' })` is the enforced limit. Do not remove or increase without explicit justification.
+
+### 404 Catch-all Rule
+`notFoundMiddleware` must remain registered before `errorMiddleware` in `app.ts`. Unknown routes return JSON, not HTML.
+
+### Error Logging Rule
+`AppError` 4xx → logged at `warn`. `AppError` 5xx → logged at `error`. Unhandled errors → logged with `err:` key (Pino stack trace serialization).
+
+### Index Rule
+When a new sort key is added to a paginated endpoint, a matching composite index `(sortColumn, createdAt, id)` must be added to the Prisma schema and a migration must be created **before** the sort key is exposed.
+
+---
+
 ## Task Files vs Full Lessons
 
 Current files like `lessons/day_3/task_1.md` are implementation task notes, not full standalone lessons. Full lesson pages must follow the complete section order from `CURRICULUM.md`: Main Quest, Build Delta, Theory, Frontend to Backend Translation, Production Reality, Tricky Points, Practical Tasks, Boss Fight, Interview Q&A, Loot, Checkpoint, Cheat Sheet.

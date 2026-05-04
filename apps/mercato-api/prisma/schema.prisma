@@ -55,4 +55,9 @@ model Product {
 
   @@index([sellerId])
   @@index([categoryId])
+  // Composite indexes that match the three cursor-pagination sort keys:
+  // (sortBy=createdAt), (sortBy=price), (sortBy=name)
+  @@index([createdAt, id])
+  @@index([priceCents, createdAt, id])
+  @@index([name, createdAt, id])
 }

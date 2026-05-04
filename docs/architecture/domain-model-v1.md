@@ -103,6 +103,25 @@ All money values are stored as integer minor units.
 
 This combination keeps ownership cleanup possible at identity boundary, while protecting catalog integrity.
 
+## Index Strategy
+
+### Product table indexes
+
+| Index | Columns | Purpose |
+|---|---|---|
+| (auto) | `id` | Primary key |
+| (auto) | `slug` | Unique slug lookup |
+| explicit | `sellerId` | Filter products by seller |
+| explicit | `categoryId` | Filter products by category |
+| explicit | `createdAt, id` | Cursor pagination with `sortBy=createdAt` |
+| explicit | `priceCents, createdAt, id` | Cursor pagination with `sortBy=price` |
+| explicit | `name, createdAt, id` | Cursor pagination with `sortBy=name` |
+
+The three composite indexes match the three sort keys supported by the catalog API.
+Each cursor payload encodes `(primaryValue, createdAt, id)` to uniquely position a row — the index must cover all three columns in that order.
+
+Rule: when a new sort key is added to the catalog API, a matching composite index `(sortColumn, createdAt, id)` must be added to the schema and a migration must be created before the sort key is exposed.
+
 ## Consequences
 
 What this schema makes easy:

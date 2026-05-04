@@ -19,10 +19,16 @@ export const handleListProducts: RequestHandler = async (
 };
 
 export const handleGetProductById: RequestHandler<ProductByIdParams> = async (
-	req,
+	_req,
 	res,
 ): Promise<void> => {
-	const currentProduct = await getProductById(req.params.id);
+	const { id } = res.locals.validated.params as ProductByIdParams;
+	const product = await getProductById(id);
 
-	res.json({ data: currentProduct, error: null });
+	res.json({
+		apiVersion: 'v1',
+		data: product,
+		error: null,
+		requestId: res.locals.requestId,
+	});
 };

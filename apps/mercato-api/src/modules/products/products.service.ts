@@ -6,8 +6,8 @@ import { buildProductsOrderBy, buildProductsWhere } from './products.query';
 import { productPublicSelect } from './products.select';
 import type {
 	ProductListQuery,
-	ProductRecord,
 	ProductsListResponse,
+	PublicProductRecord,
 } from './products.types';
 
 export async function listProducts(
@@ -40,14 +40,15 @@ export async function listProducts(
 	};
 }
 
-export async function getProductById(id: string): Promise<ProductRecord> {
+export async function getProductById(id: string): Promise<PublicProductRecord> {
 	const product = await prisma.product.findUnique({
 		where: { id },
+		select: productPublicSelect,
 	});
 
 	if (!product) {
 		throw new NotFoundError('Product not found');
 	}
 
-	return product;
+	return mapProductToPublicRecord(product);
 }

@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 
+const UUID_RE =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function getHeaderRequestId(value?: string | string[]): string | null {
-	if (typeof value === 'string') {
-		const trimmed = value.trim();
-		return trimmed.length > 0 ? trimmed : null;
-	}
+	const candidate =
+		typeof value === 'string'
+			? value.trim()
+			: Array.isArray(value)
+				? (value.find((v) => v.trim().length > 0)?.trim() ?? null)
+				: null;
 
-	if (Array.isArray(value)) {
-		const firstValid = value.find((item) => item.trim().length > 0);
-		return firstValid ?? null;
-	}
-
-	return null;
+	return candidate && UUID_RE.test(candidate) ? candidate : null;
 }
 
 export function requestIdMiddleware(

@@ -31,7 +31,7 @@ export const productListQuerySchema = z
 	});
 
 export const productByIdParamsSchema = z.object({
-	id: z.string().trim().min(1),
+	id: z.string().uuid(),
 });
 
 export const catalogCursorPayloadSchema = z.object({

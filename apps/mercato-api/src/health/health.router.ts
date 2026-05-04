@@ -1,4 +1,5 @@
 import { type Request, type Response, Router } from 'express';
+import { prisma } from '../db/prisma';
 import { getServiceReadiness } from '../runtime/readiness';
 
 export const healthRouter = Router();
@@ -53,15 +54,12 @@ healthRouter.get('/ready', async (_req: Request, res: Response) => {
 });
 
 async function checkDb(): Promise<void> {
-	// Day 1 stub only.
-	// Later this will become a real PostgreSQL ping.
-	await delay(20);
+	await prisma.$queryRaw`SELECT 1`;
 }
 
 async function checkRedis(): Promise<void> {
-	// Day 1 stub only.
-	// Later this will become a real Redis ping.
-	await delay(20);
+	// Redis not yet integrated — stub until RedisClient is wired.
+	await Promise.resolve();
 }
 
 async function runCheckWithTimeout(
@@ -93,12 +91,6 @@ function normalizeCheckResult(
 				? result.reason.message
 				: 'Unknown readiness check error',
 	};
-}
-
-function delay(ms: number): Promise<void> {
-	return new Promise((resolve) => {
-		setTimeout(resolve, ms);
-	});
 }
 
 function timeoutAfter(ms: number, name: string): Promise<never> {

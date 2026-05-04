@@ -8,7 +8,12 @@
 		"start": "node dist/main.js",
 		"type-check": "tsc --noEmit -p tsconfig.json",
 		"lint": "biome check .",
-		"format": "biome format --write ."
+		"lint:fix": "biome check --write .",
+		"format": "biome format --write .",
+		"db:seed": "tsx src/db/seed.ts",
+		"db:migrate": "prisma migrate dev",
+		"db:migrate:deploy": "prisma migrate deploy",
+		"db:generate": "prisma generate"
 	},
 	"dependencies": {
 		"@prisma/adapter-pg": "^7.8.0",
