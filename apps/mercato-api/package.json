@@ -7,13 +7,16 @@
 		"build": "tsc -p tsconfig.json",
 		"start": "node dist/main.js",
 		"type-check": "tsc --noEmit -p tsconfig.json",
+		"test": "vitest run",
+		"test:watch": "vitest",
 		"lint": "biome check .",
 		"lint:fix": "biome check --write .",
 		"format": "biome format --write .",
 		"db:seed": "tsx src/db/seed.ts",
 		"db:migrate": "prisma migrate dev",
 		"db:migrate:deploy": "prisma migrate deploy",
-		"db:generate": "prisma generate"
+		"db:generate": "prisma generate",
+		"benchmark:catalog:read": "tsx scripts/benchmark-catalog-read.ts"
 	},
 	"dependencies": {
 		"@prisma/adapter-pg": "^7.8.0",
@@ -28,8 +31,11 @@
 	"devDependencies": {
 		"@types/express": "^5.0.6",
 		"@types/node": "^22.10.0",
+		"@types/supertest": "^6.0.3",
 		"prisma": "^7.8.0",
+		"supertest": "^7.2.2",
 		"tsx": "^4.19.2",
-		"typescript": "^5.7.2"
+		"typescript": "^5.7.2",
+		"vitest": "^3.2.4"
 	}
 }
