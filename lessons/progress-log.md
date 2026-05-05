@@ -2,6 +2,37 @@
 
 Этот файл хранит общий журнал учебного прогресса по заданиям. Идея простая: после каждого запроса сохранять не только результат, но и контекст принятого решения, чтобы в следующих заданиях можно было быстро восстановить что уже сделано, как и почему.
 
+## 2026-05-05 · Day 5 · Lessons
+
+Статус: подготовлены инструкции, сами задания в коде не выполнялись.
+
+Что сделано:
+
+- создана папка `lessons/day_5/`;
+- создано 7 task-файлов для Day 5:
+  - `task_1.md` — class-based services, ручной DI и `AuthService` stub;
+  - `task_2.md` — write-side DTO contract и whitelist для seller endpoints;
+  - `task_3.md` — `deletedAt`, migration, DB constraints и влияние на read-side;
+  - `task_4.md` — ownership helper и create flow;
+  - `task_5.md` — partial PATCH semantics и idempotent update;
+  - `task_6.md` — stock endpoint, soft delete и audit log foundation;
+  - `task_7.md` — tests, ownership secrecy и `docs/architecture/write-side-rules.md`.
+
+На что опирались:
+
+- `CURRICULUM.md`, Day 5 Build Delta и оба Production Upgrade блока;
+- текущее состояние `apps/mercato-api` после Day 4 read-side hardening;
+- `PROJECT_STATE.md`, где Day 4 уже считается активной фазой и тестовый harness присутствует;
+- `lessons/README.md`, включая правила про Build Delta discipline, production rubric и local architecture enhancement notes.
+
+Почему Day 5 разложен именно так:
+
+- сначала фиксируется архитектурная основа через class-based services и manual DI, иначе write-side быстро станет tightly coupled;
+- затем отдельно задается write contract, чтобы не протащить `req.body` прямо в Prisma;
+- soft delete и DB constraints вынесены до мутаций, потому что они задают правила хранения данных;
+- ownership, partial PATCH и stock/delete идут отдельными шагами, потому что это разные security и business semantics;
+- завершает день связка tests + architecture notes, чтобы write-side был не только реализован, но и защищаем на интервью и в review.
+
 ## 2026-05-04 · Production Audit — Day 4 Hardening
 
 Статус: изменения внесены в код и полностью задокументированы.
