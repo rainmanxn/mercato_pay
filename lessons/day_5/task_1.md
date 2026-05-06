@@ -2,65 +2,113 @@
 
 ## Цель
 
-Перевести write-side Day 5 на class-based services и ручной dependency injection, не дожидаясь NestJS.
+Перевести Day 5 на class-based service pattern и ручной dependency injection, чтобы write-side не строился поверх случайных глобальных импортов.
 
 После этой задачи в проекте должны появиться или измениться:
 
 - `apps/mercato-api/src/modules/products/products.service.ts` как `class ProductsService`;
-- `apps/mercato-api/src/modules/auth/auth.service.ts` как временный class-based auth stub;
-- ручной wiring зависимостей в `apps/mercato-api/src/app.ts`;
-- контроллеры и роуты, которые работают с экземплярами сервисов, а не с free functions;
-- понятная база под Day 6, где auth уже станет настоящим, а не временным.
+- `apps/mercato-api/src/modules/auth/auth.service.ts` как временный auth stub;
+- `apps/mercato-api/src/modules/auth/auth.types.ts` с типом `SellerContext`;
+- `apps/mercato-api/src/modules/products/products.router.ts` как factory router;
+- `apps/mercato-api/src/modules/products/seller.products.router.ts` как новый router-скелет для write-side;
+- `apps/mercato-api/src/app.ts`, где сервисы создаются вручную и передаются в роуты.
 
 ## Что уже есть в репозитории
 
-Прежде чем начинать, открой файл `apps/mercato-api/src/modules/products/products.service.ts`.
+Прежде чем начинать, посмотри на текущую картину:
 
-Там сейчас две **функции** (не классы):
+- в `products.service.ts` сейчас лежат обычные функции `listProducts()` и `getProductById()`;
+- эти функции напрямую делают `import { prisma } from '../../db/prisma'`;
+- `products.router.ts` экспортирует уже собранный `Router`, а не функцию-фабрику;
+- `app.ts` просто подключает готовые роуты;
+- отдельного модуля `auth/` пока нет;
+- `UnauthorizedError` уже существует в `apps/mercato-api/src/common/errors.ts`, создавать его заново не нужно.
+
+Идея Day 5 не в том, чтобы «написать классы ради классов». Идея в том, чтобы зависимость от базы данных и auth-контекста стала явной.
+
+## Что должно получиться к концу задачи
+
+В конце этого шага архитектура должна читаться так:
+
+1. `createApp()` создает `ProductsService` и `AuthService`.
+2. `createApp()` передает их в роуты.
+3. read-side router использует `ProductsService` для старых read endpoints.
+4. seller write-side router использует и `ProductsService`, и `AuthService`.
+5. ни controller, ни service больше не тянут глобальный `prisma` «из воздуха».
+
+## Важные термины простыми словами
+
+### Что такое service
+
+Service — это слой, где живет бизнес-логика. Не HTTP-детали, не `req/res`, не формат маршрута, а именно логика работы с данными.
+
+Пример:
+
+- «прочитать query params и отправить JSON» — это работа controller;
+- «собрать Prisma `where`, сходить в БД и вернуть типизированный результат» — это работа service.
+
+### Что такое dependency injection
+
+Dependency injection — это когда объект не создает свои зависимости сам, а получает их снаружи.
+
+Плохо:
 
 ```ts
-export async function listProducts(query) { ... }
-export async function getProductById(id) { ... }
+import { prisma } from '../../db/prisma';
+
+export async function listProducts() {
+  return prisma.product.findMany();
+}
 ```
 
-Оба метода делают `import { prisma } from '../../db/prisma'` — то есть напрямую берут глобальный singleton базы данных.
+Лучше:
 
-Задача этого шага: переписать их в **класс**, который получает `prisma` снаружи через конструктор.
-
----
-
-## Почему Day 5 начинается именно с этого
-
-До Day 4 products read-side◊ еще можно было держать на function-based сервисах, потому что логика была mostly read-only и зависимостей мало.
-
-Day 5 меняет характер системы:
-
-- появляются write endpoints;
-- нужен ownership check;
-- нужен auth stub;
-- нужно разделять orchestration, validation и DB access;
-- важна подготовка к Day 15, где NestJS автоматизирует DI, но не меняет саму идею.
-
-Если пропустить этот шаг и сразу писать `POST` / `PATCH` / `DELETE`, код быстро скатится в:
-
-- `import { prisma }` прямо внутри каждого handler;
-- дублирование ownership logic в нескольких местах;
-- неявные зависимости между controller, auth и DB;
-- болезненный рефактор перед NestJS migration.
-
-## Что именно нужно сделать
-
-### 1. Преврати `products.service.ts` в класс
-
-Файл:
-
-```txt
-apps/mercato-api/src/modules/products/products.service.ts
+```ts
+export class ProductsService {
+  constructor(private readonly db: PrismaClient) {}
+}
 ```
 
-Сейчас там экспортируются функции `listProducts()` и `getProductById()`.
+Почему второй вариант лучше:
 
-Нужно прийти к паттерну:
+- сразу видно, от чего зависит сервис;
+- сервис легче тестировать;
+- сервис легче переносится в NestJS, где container будет делать то же самое автоматически.
+
+### Что такое auth stub
+
+Stub — это временная, упрощенная реализация.
+
+На Day 5 у нас еще нет JWT и login flow. Значит настоящий auth еще не готов. Но seller write endpoints уже требуют понимания, **от чьего имени** выполняется операция.
+
+Поэтому мы временно используем заголовок `x-seller-id` и маленький `AuthService`, который проверяет: seller с таким id вообще существует или нет.
+
+Это временное решение. На Day 6 его заменит настоящий auth flow.
+
+## Файлы, с которыми ты работаешь
+
+Основные файлы этого задания:
+
+- `apps/mercato-api/src/modules/products/products.service.ts`
+- `apps/mercato-api/src/modules/products/products.controller.ts`
+- `apps/mercato-api/src/modules/products/products.router.ts`
+- `apps/mercato-api/src/modules/products/seller.products.router.ts` — новый файл
+- `apps/mercato-api/src/modules/auth/auth.service.ts` — новый файл
+- `apps/mercato-api/src/modules/auth/auth.types.ts` — новый файл
+- `apps/mercato-api/src/app.ts`
+
+## Шаг 1. Преврати `products.service.ts` в класс
+
+Было:
+
+```ts
+import { prisma } from '../../db/prisma';
+
+export async function listProducts(...) { ... }
+export async function getProductById(...) { ... }
+```
+
+Должно стать примерно так:
 
 ```ts
 import type { PrismaClient } from '@prisma/client';
@@ -69,23 +117,93 @@ export class ProductsService {
   constructor(private readonly db: PrismaClient) {}
 
   async listProducts(query: ProductListQuery): Promise<ProductsListResponse> {
-    // ...
+    // логика чтения списка
   }
 
   async getProductById(id: string): Promise<PublicProductRecord> {
-    // ...
+    // логика чтения одного товара
   }
 }
 ```
 
-Почему это важно:
+Что важно понять:
 
-- зависимость от БД становится явной;
-- service можно создавать в `app.ts`, тесте или отдельном setup;
-- логика перестает зависеть от глобального singleton import;
-- это почти тот же mental model, который позже будет в NestJS providers.
+- `ProductsService` **не знает**, откуда взялся `db`;
+- это решает внешний код (`app.ts`);
+- сам сервис отвечает только за свою предметную область: products.
 
-### 2. Добавь временный `AuthService` stub
+## Шаг 2. Сделай read-side controller factory function
+
+Раньше controller мог импортировать сервис-функции напрямую.
+
+После перехода на класс это удобнее собрать как фабрику:
+
+```ts
+export function createProductsControllers(productsService: ProductsService) {
+  const handleListProducts: RequestHandler = async (req, res) => {
+    const query = res.locals.validated.query as ProductListQuery;
+    const result = await productsService.listProducts(query);
+    // вернуть JSON
+  };
+
+  const handleGetProductById: RequestHandler<ProductByIdParams> = async (
+    req,
+    res,
+  ) => {
+    const { id } = res.locals.validated.params as ProductByIdParams;
+    const product = await productsService.getProductById(id);
+    // вернуть JSON
+  };
+
+  return { handleListProducts, handleGetProductById };
+}
+```
+
+Почему это удобно:
+
+- ты один раз передаешь `productsService`;
+- handlers замыкаются на него;
+- не нужен глобальный singleton внутри controller.
+
+## Шаг 3. Сделай `products.router.ts` factory router
+
+Вместо готового singleton router экспортируй функцию:
+
+```ts
+export function createProductsRouter(productsService: ProductsService): Router {
+  const router = Router();
+  const { handleListProducts, handleGetProductById } =
+    createProductsControllers(productsService);
+
+  router.get('/', validate({ query: productListQuerySchema }), handleListProducts);
+  router.get('/:id', validate({ params: productByIdParamsSchema }), handleGetProductById);
+
+  return router;
+}
+```
+
+### Что такое factory router
+
+Это просто функция, которая принимает зависимости и возвращает готовый `Router`.
+
+То есть не:
+
+```ts
+export const productsRouter = Router();
+```
+
+а:
+
+```ts
+export function createProductsRouter(...) {
+  const router = Router();
+  return router;
+}
+```
+
+Для новичка это хороший момент: в Express роуты тоже можно собирать как обычные функции. Не обязательно держать их глобальными переменными.
+
+## Шаг 4. Создай временный `AuthService`
 
 Новый файл:
 
@@ -93,218 +211,13 @@ export class ProductsService {
 apps/mercato-api/src/modules/auth/auth.service.ts
 ```
 
-На Day 5 полноценного JWT еще нет. Он появится на Day 6.
-
-Но write endpoints уже требуют seller identity.
-
-Поэтому нужен честный временный адаптер. Практичный вариант для текущего repo:
-
-```ts
-export class AuthService {
-  constructor(private readonly db: PrismaClient) {}
-
-  async requireSellerById(sellerId: string): Promise<SellerContext> {
-    const seller = await this.db.user.findUnique({
-      where: { id: sellerId },
-      select: { id: true, role: true },
-    });
-
-    if (!seller || seller.role !== 'SELLER') {
-      throw new UnauthorizedError('Seller not found');
-    }
-
-    return { sellerId: seller.id };
-  }
-}
-```
-
-> `UnauthorizedError` — добавь в `apps/mercato-api/src/common/errors.ts` рядом с `NotFoundError`, если его ещё нет. На Day 5 он может просто возвращать HTTP 401.
-
-**Что такое `SellerContext`?** — Это тип, который нужно создать. Минимальный вариант:
-
-```ts
-// В products.types.ts или auth.types.ts
-export type SellerContext = {
-  sellerId: string;
-};
-```
-
-Он служит как "паспорт" продавца внутри write-side: сервис знает, от чьего имени происходит операция, не читая это из HTTP body.
-
-### 3. Зафиксируй, откуда Day 5 берет identity
-
-Поскольку JWT еще нет, нужен временный transport-level contract.
-
-Для урока разумно выбрать один из двух вариантов:
-
-1. `x-seller-id` header с UUID seller.
-2. Жестко зашитый demo seller из seed data.
-
-Лучше выбрать `x-seller-id`, потому что так легче тестировать ownership cases.
-
-Это нужно обязательно пометить как временное решение:
+Новый тип:
 
 ```txt
-Local Architecture Enhancement - not part of the canonical Build Delta in CURRICULUM.md v3.
+apps/mercato-api/src/modules/auth/auth.types.ts
 ```
 
-Почему так:
-
-- curriculum требует `AuthService` stub, но не диктует transport contract;
-- временная identity-подстановка нужна только чтобы честно пройти Day 5 до real auth на Day 6.
-
-### 4. Создай manual wiring в `app.ts`
-
-Файл:
-
-```txt
-apps/mercato-api/src/app.ts
-```
-
-Смысл:
-
-```ts
-const productsService = new ProductsService(prisma);
-const authService = new AuthService(prisma);
-```
-
-Дальше эти экземпляры нужно передать туда, где они реально используются:
-
-- в products seller-write router;
-- либо через factory function router;
-- либо через controller factory.
-
-Пример направления:
-
-```ts
-app.use(
-  `${API_V1_PREFIX}/seller/products`,
-  createSellerProductsRouter({ productsService, authService }),
-);
-```
-
-**Что такое factory router?** — Это функция, которая принимает сервисы и возвращает Express Router. Пример скелета:
-
-```ts
-// apps/mercato-api/src/modules/products/seller.products.router.ts
-
-import { Router } from 'express';
-import type { ProductsService } from './products.service';
-import type { AuthService } from '../auth/auth.service';
-
-type Deps = {
-  productsService: ProductsService;
-  authService: AuthService;
-};
-
-export function createSellerProductsRouter(deps: Deps) {
-  const router = Router();
-  // router.post('/', handler) — здесь будут handlers из Task 4-6
-  return router;
-}
-```
-
-Почему factory router здесь удобнее:
-
-- не нужен hidden singleton state;
-- в тестах можно подменять зависимости;
-- структура похожа на будущий NestJS module assembly.
-
-### 5. Убери прямую зависимость сервисов от глобального `prisma`
-
-Если в коде останется:
-
-```ts
-import { prisma } from '../../db/prisma';
-```
-
-то DI по сути не случился.
-
-Цель задачи не просто “завернуть функции в class”, а реально вынести зависимость наружу.
-
-## Как проверить
-
-После рефактора должны выполняться такие утверждения:
-
-- `ProductsService` создается через `new ProductsService(prisma)`;
-- `AuthService` создается отдельно и тоже получает `prisma` извне;
-- controller/route code больше не импортирует `prisma` напрямую;
-- read endpoints Day 4 продолжают работать, поведение не сломано;
-- write-side получил место, куда можно добавлять ownership, audit и soft delete.
-
-## Почему это полезно для собеседования
-
-Day 5 — первая точка, где можно внятно сказать:
-
-- “Я понимаю dependency injection не как decorator magic, а как передачу зависимости снаружи”;
-- “NestJS container для меня не магия, а automation над тем, что я уже делал руками”;
-- “Я умею отделять transport layer от service layer и data access”.
-
-## Короткий чеклист
-
-- [ ] `products.service.ts` стал class-based
-- [ ] создан `AuthService` stub
-- [ ] `app.ts` вручную создает экземпляры сервисов
-- [ ] исчезли прямые `prisma` imports из write/read handlers, где сервис уже инжектируется
-- [ ] выбран и задокументирован временный способ получить seller identity до Day 6
-
----
-
-## Подсказка: полная реализация
-
-Ниже — рабочий код всех файлов для Task 1. Сначала разберись сам, потом сверяйся.
-
-### `apps/mercato-api/src/modules/products/products.service.ts`
-
-```ts
-import type { PrismaClient } from '@prisma/client';
-import { NotFoundError } from '../../common/errors';
-import { buildNextCursor, parseCatalogCursor } from './products.cursor';
-import { mapProductToPublicRecord } from './products.mapper';
-import { buildProductsOrderBy, buildProductsWhere } from './products.query';
-import { productPublicSelect } from './products.select';
-import type { ProductListQuery, ProductsListResponse, PublicProductRecord } from './products.types';
-
-export class ProductsService {
-  constructor(private readonly db: PrismaClient) {}
-
-  async listProducts(query: ProductListQuery): Promise<ProductsListResponse> {
-    const cursorPayload = parseCatalogCursor(query);
-    const where = buildProductsWhere(query, cursorPayload);
-    const total = query.cursor === undefined
-      ? await this.db.product.count({ where })
-      : undefined;
-    const orderBy = buildProductsOrderBy(query);
-    const rows = await this.db.product.findMany({
-      where,
-      orderBy,
-      take: query.limit + 1,
-      select: productPublicSelect,
-    });
-    const hasNextPage = rows.length > query.limit;
-    const pageRows = hasNextPage ? rows.slice(0, query.limit) : rows;
-    const lastItem = pageRows.at(-1);
-    return {
-      data: pageRows.map(mapProductToPublicRecord),
-      nextCursor: hasNextPage && lastItem ? buildNextCursor(lastItem, query) : undefined,
-      ...(total !== undefined ? { total } : {}),
-    };
-  }
-
-  async getProductById(id: string): Promise<PublicProductRecord> {
-    const product = await this.db.product.findUnique({
-      where: { id },
-      select: productPublicSelect,
-    });
-    if (!product) throw new NotFoundError('Product not found');
-    return mapProductToPublicRecord(product);
-  }
-}
-```
-
-> После Task 3 `getProductById` нужно обновить — добавить `deletedAt: null` в where. Это показано в Подсказке к Task 3.
-
-### `apps/mercato-api/src/modules/auth/auth.types.ts` (новый файл)
+Минимальный тип:
 
 ```ts
 export type SellerContext = {
@@ -312,7 +225,7 @@ export type SellerContext = {
 };
 ```
 
-### `apps/mercato-api/src/modules/auth/auth.service.ts` (новый файл)
+Минимальный сервис:
 
 ```ts
 import type { PrismaClient } from '@prisma/client';
@@ -327,99 +240,58 @@ export class AuthService {
       where: { id: sellerId },
       select: { id: true },
     });
-    if (!seller) throw new UnauthorizedError('Seller not found');
+
+    if (!seller) {
+      throw new UnauthorizedError('Seller not found');
+    }
+
     return { sellerId: seller.id };
   }
 }
 ```
 
-### `apps/mercato-api/src/modules/products/products.controller.ts` (обновить)
+Обрати внимание на две вещи:
 
-Контроллер становится factory function, которая принимает сервис:
+- сервис смотрит именно в таблицу `Seller`, а не `User`;
+- никакого поля `role` в текущей Prisma-схеме нет, значит проверка через `role === 'SELLER'` здесь была бы неправильной.
 
-```ts
-import type { RequestHandler } from 'express';
-import { setCatalogCacheHeaders } from '../../common/http-cache';
-import { buildProductEtag, buildProductsListEtag, isEtagMatch } from './products.http';
-import type { ProductsService } from './products.service';
-import type { ProductByIdParams, ProductListQuery } from './products.types';
+## Шаг 5. Создай seller router-скелет
 
-export function createProductsControllers(productsService: ProductsService) {
-  const handleListProducts: RequestHandler = async (req, res): Promise<void> => {
-    const query = res.locals.validated.query as ProductListQuery;
-    const productsList = await productsService.listProducts(query);
-    setCatalogCacheHeaders(res);
-    const etag = buildProductsListEtag({ query, data: productsList.data, nextCursor: productsList.nextCursor });
-    res.setHeader('ETag', etag);
-    if (isEtagMatch(req.headers['if-none-match'], etag)) { res.status(304).end(); return; }
-    res.json({ apiVersion: 'v1', ...productsList, error: null, requestId: res.locals.requestId });
-  };
+Новый файл:
 
-  const handleGetProductById: RequestHandler<ProductByIdParams> = async (req, res): Promise<void> => {
-    const { id } = res.locals.validated.params as ProductByIdParams;
-    const product = await productsService.getProductById(id);
-    setCatalogCacheHeaders(res);
-    const etag = buildProductEtag(product);
-    res.setHeader('ETag', etag);
-    if (isEtagMatch(req.headers['if-none-match'], etag)) { res.status(304).end(); return; }
-    res.json({ apiVersion: 'v1', data: product, error: null, requestId: res.locals.requestId });
-  };
-
-  return { handleListProducts, handleGetProductById };
-}
+```txt
+apps/mercato-api/src/modules/products/seller.products.router.ts
 ```
 
-### `apps/mercato-api/src/modules/products/products.router.ts` (обновить)
+Пока в нем не нужно реализовывать все handlers Day 5. На этом шаге достаточно:
+
+- описать зависимости router-а;
+- сделать middleware `requireSeller(...)`;
+- подключить его через `router.use(...)`;
+- оставить место под будущие `POST`, `PATCH`, `DELETE` endpoints.
+
+Ориентир:
 
 ```ts
-import { Router } from 'express';
-import { validate } from '../../middleware/validate.middleware';
-import { createProductsControllers } from './products.controller';
-import { productByIdParamsSchema, productListQuerySchema } from './products.schemas';
-import type { ProductsService } from './products.service';
-
-export function createProductsRouter(productsService: ProductsService): Router {
-  const router = Router();
-  const { handleListProducts, handleGetProductById } = createProductsControllers(productsService);
-  router.get('/', validate({ query: productListQuerySchema }), handleListProducts);
-  router.get('/:id', validate({ params: productByIdParamsSchema }), handleGetProductById);
-  return router;
-}
-```
-
-### `apps/mercato-api/src/modules/products/seller.products.router.ts` (новый файл — скелет)
-
-```ts
-import { Router } from 'express';
-import type { RequestHandler } from 'express';
-import { UnauthorizedError } from '../../common/errors';
-import type { AuthService } from '../auth/auth.service';
-import type { SellerContext } from '../auth/auth.types';
-import type { ProductsService } from './products.service';
-
 type Deps = {
   productsService: ProductsService;
   authService: AuthService;
 };
 
-// Расширяем тип res.locals чтобы TypeScript знал о sellerContext
-declare module 'express-serve-static-core' {
-  interface Locals {
-    sellerContext: SellerContext;
-  }
-}
-
 function requireSeller(authService: AuthService): RequestHandler {
   return async (req, res, next) => {
     try {
       const sellerId = req.headers['x-seller-id'];
+
       if (typeof sellerId !== 'string' || !sellerId) {
-        return next(new UnauthorizedError('x-seller-id header required'));
+        next(new UnauthorizedError('x-seller-id header required'));
+        return;
       }
+
       res.locals.sellerContext = await authService.requireSellerById(sellerId);
       next();
-    } catch (err) {
-      next(err);
+    } catch (error) {
+      next(error);
     }
   };
 }
@@ -427,47 +299,89 @@ function requireSeller(authService: AuthService): RequestHandler {
 export function createSellerProductsRouter(deps: Deps): Router {
   const router = Router();
   router.use(requireSeller(deps.authService));
-  // Handlers добавляются в Tasks 4–6
   return router;
 }
 ```
 
-### `apps/mercato-api/src/app.ts` (обновить)
+### Почему `x-seller-id` — это локальное временное решение
+
+Это не канонический production auth flow.
+
+Это:
+
+```txt
+Local Architecture Enhancement - not part of the canonical Build Delta in CURRICULUM.md v3.
+```
+
+Оно нужно только для того, чтобы честно отрабатывать Day 5 до появления настоящего JWT auth на Day 6.
+
+## Шаг 6. Свяжи всё в `app.ts`
+
+В `createApp()` нужно вручную создать сервисы и передать их в router factories.
+
+Ориентир:
 
 ```ts
-import express, { type Express } from 'express';
 import { prisma } from './db/prisma';
-import { healthRouter } from './health/health.router';
-import { errorMiddleware } from './middleware/error.middleware';
-import { notFoundMiddleware } from './middleware/not-found.middleware';
-import { requestIdMiddleware } from './middleware/request-id.middleware';
-import { requestLogger } from './middleware/request-logger';
 import { AuthService } from './modules/auth/auth.service';
-import { categoriesRouter } from './modules/categories/categories.router';
 import { createProductsRouter } from './modules/products/products.router';
 import { ProductsService } from './modules/products/products.service';
 import { createSellerProductsRouter } from './modules/products/seller.products.router';
-import { API_V1_PREFIX } from './routes/api-prefix';
 
 export function createApp(): Express {
   const app = express();
 
-  app.use(express.json({ limit: '256kb' }));
-  app.use(requestIdMiddleware);
-  app.use(requestLogger);
-
-  // Создать сервисы вручную (DI без фреймворка)
   const productsService = new ProductsService(prisma);
   const authService = new AuthService(prisma);
 
-  app.use(healthRouter);
   app.use(`${API_V1_PREFIX}/products`, createProductsRouter(productsService));
-  app.use(`${API_V1_PREFIX}/seller/products`, createSellerProductsRouter({ productsService, authService }));
-  app.use(`${API_V1_PREFIX}/categories`, categoriesRouter);
-
-  app.use(notFoundMiddleware);
-  app.use(errorMiddleware);
+  app.use(
+    `${API_V1_PREFIX}/seller/products`,
+    createSellerProductsRouter({ productsService, authService }),
+  );
 
   return app;
 }
 ```
+
+Это и есть DI by hand: никакого фреймворка, только обычный TypeScript и обычные функции.
+
+## Подводные камни
+
+### Ошибка 1. Смотреть seller в `User`
+
+В текущем проекте продавец — это отдельная таблица `Seller`, связанная с `User`. Поэтому временный auth stub должен проверять существование seller именно там.
+
+### Ошибка 2. Оставить `import { prisma }` внутри сервиса
+
+Если ты завернул функции в класс, но внутри класса все равно импортируешь глобальный `prisma`, то DI не случился. Ты просто переписал синтаксис, не архитектуру.
+
+### Ошибка 3. Делать write-side router как singleton
+
+Если `seller.products.router.ts` не принимает зависимости аргументом, тебе снова придется тянуть сервисы глобально, а это ломает весь смысл шага.
+
+## Как проверить
+
+Проверь по шагам:
+
+1. `products.service.ts` больше не импортирует `prisma` напрямую.
+2. `app.ts` создает `new ProductsService(prisma)` и `new AuthService(prisma)`.
+3. `products.router.ts` экспортирует функцию `createProductsRouter(...)`.
+4. `seller.products.router.ts` экспортирует функцию `createSellerProductsRouter(...)`.
+5. старые read endpoints продолжают работать:
+
+```bash
+curl -i http://localhost:3000/api/v1/products
+curl -i http://localhost:3000/api/v1/products/PRODUCT_ID
+```
+
+Если read-side сломался после рефактора, значит проблема не в Day 5 бизнес-логике, а в wiring слоев.
+
+## Короткий чеклист
+
+- [ ] `ProductsService` стал классом
+- [ ] `AuthService` создан и проверяет существование seller по `id`
+- [ ] `SellerContext` описан отдельным типом
+- [ ] read-side controller и router переведены на factory pattern
+- [ ] seller write-side router создан как новый factory router
+- [ ] `app.ts` создает сервисы вручную и передает их в роуты

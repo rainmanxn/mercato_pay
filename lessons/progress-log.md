@@ -4,7 +4,7 @@
 
 ## 2026-05-05 · Day 5 · Lessons
 
-Статус: подготовлены инструкции, сами задания в коде не выполнялись.
+Статус: задания Day 5 переписаны и приведены к рабочему состоянию для текущего репозитория; рядом с каждым markdown создана HTML-версия урока.
 
 Что сделано:
 
@@ -17,6 +17,10 @@
   - `task_5.md` — partial PATCH semantics и idempotent update;
   - `task_6.md` — stock endpoint, soft delete и audit log foundation;
   - `task_7.md` — tests, ownership secrecy и `docs/architecture/write-side-rules.md`.
+- исправлены противоречия между объяснениями и примерами кода;
+- убраны нерабочие примеры, которые ссылались на несуществующее поле `role` и некорректный тестовый setup;
+- все задания привязаны к текущей Prisma-схеме, текущему `validate(...)` middleware и существующим test helpers;
+- для каждого `task_*.md` создан соседний `task_*.html` с общей стилизацией `lesson.css`.
 
 На что опирались:
 

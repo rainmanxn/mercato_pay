@@ -2,76 +2,57 @@
 
 ## Цель
 
-Реализовать `PATCH /api/v1/seller/products/:id` так, чтобы он обновлял только явно переданные поля, поддерживал idempotent semantics и не трогал `updatedAt`, если изменений фактически нет.
+Реализовать `PATCH /api/v1/seller/products/:id` так, чтобы он обновлял только явно переданные поля, не трогал `stock`, поддерживал no-op поведение и не создавал лишние side-effects.
 
 После этой задачи update flow должен уметь:
 
-- принимать partial DTO;
+- принимать partial input;
 - проверять ownership до изменения;
-- строить Prisma update data только из `defined` полей;
-- не делать “пустой апдейт”;
-- не генерировать лишние mutation side-effects, если PATCH прислали второй раз с тем же body.
+- строить Prisma update payload только из реально переданных полей;
+- отклонять пустой body;
+- возвращать текущую сущность без `update()`, если фактических изменений нет.
 
-## Почему PATCH сложнее, чем кажется
+## Что уже должно быть готово до этого шага
 
-На словах PATCH звучит просто: “обновить то, что прислали”.
+Перед Task 5 у тебя уже должны быть:
 
-На практике здесь много ловушек:
+- `updateSellerProductBodySchema` из Task 2;
+- `ProductsService` и `createSellerProduct(...)` из Task 4;
+- `deletedAt` и soft-delete filtering из Task 3;
+- `seller.products.router.ts` с auth stub из Task 1.
 
-- `undefined` и `null` означают разное;
-- пустой body не должен считаться успешным обновлением;
-- повторный PATCH с теми же значениями не должен шуметь в логах и сбрасывать кеши без причины;
-- write whitelist должен остаться строгим.
+## Главная мысль этого задания
 
-## Нужные типы
+PATCH — это не «почти PUT». PATCH означает:
 
-Добавь в `products.types.ts`:
+- поле пришло -> можно менять;
+- поле не пришло -> не трогаем;
+- `null` и `undefined` — разные вещи.
 
-```ts
-// Поля, которые seller может менять через PATCH (все optional)
-export type UpdateSellerProductInput = {
-  categoryId?: string;
-  slug?: string;
-  name?: string;
-  description?: string | null;
-  priceCents?: number;
-  currency?: string;
-};
+Для текущего проекта общий PATCH **не должен** менять `stock`. Stock будет жить только в `PATCH /:id/stock` на следующем шаге.
 
-// Текущее состояние продукта, нужное для сравнения при no-op check
-export type CurrentOwnedProduct = {
-  id: string;
-  sellerId: string;
-  slug: string;
-  name: string;
-  description: string | null;
-  priceCents: number;
-  currency: string;
-  stock: number;
-  deletedAt: Date | null;
-  updatedAt: Date;
-  categoryId: string;
-};
-```
+## Какие поля меняет общий PATCH
 
----
+В этом уроке общий PATCH работает только с такими полями:
 
-## Что именно нужно сделать
+- `categoryId`
+- `slug`
+- `name`
+- `description`
+- `priceCents`
+- `currency`
 
-### 1. Подготовь partial update builder
+`stock` сюда не входит.
 
-Нужно собрать Prisma `data` только из полей, которые реально пришли.
+## Шаг 1. Вынеси builder для update payload
 
-Направление:
+В `products.write.ts` добавь функцию:
 
 ```ts
-function buildUpdateProductData(
+export function buildUpdateProductData(
   input: UpdateSellerProductInput,
 ): Prisma.ProductUpdateInput {
-  return {
-    ...(input.categoryId !== undefined
-      ? { category: { connect: { id: input.categoryId } } }
-      : {}),
+  const scalarPatch = {
     ...(input.slug !== undefined ? { slug: input.slug } : {}),
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.description !== undefined
@@ -83,168 +64,44 @@ function buildUpdateProductData(
     ...(input.currency !== undefined
       ? { currency: input.currency.toUpperCase() }
       : {}),
-    ...(input.stock !== undefined ? { stock: input.stock } : {}),
+  } satisfies Partial<
+    Pick<
+      Prisma.ProductUncheckedUpdateInput,
+      'slug' | 'name' | 'description' | 'priceCents' | 'currency'
+    >
+  >;
+
+  return {
+    ...scalarPatch,
+    ...(input.categoryId !== undefined
+      ? { category: { connect: { id: input.categoryId } } }
+      : {}),
   };
 }
 ```
 
-Почему именно `!== undefined`:
+### Почему мы используем `!== undefined`
 
-- PATCH различает “поле не прислали” и “поле прислали как null”;
-- для `description` это особенно важно, потому что `null` может означать “очистить описание”.
+Это ключевая идея PATCH.
 
-### 2. Реализуй no-op detection
+Пример:
 
-Production Upgrade V2 требует idempotent PATCH semantics:
+- `description: null` -> очистить описание;
+- `description` не передано вовсе -> оставить старое описание как есть.
 
-- один и тот же PATCH body, отправленный дважды подряд;
-- не должен зря менять `updatedAt`.
+Если перепутать эти случаи, PATCH начнет вести себя непредсказуемо.
 
-Простой путь:
+## Шаг 2. Добавь тип текущего состояния продукта для сравнения
 
-1. получи текущий product со всеми нужными полями для сравнения;
-2. сравни присланные поля с текущими;
-3. если effective changes нет, просто верни текущий product без `update()` запроса.
+Чтобы понять, является ли PATCH фактическим изменением, нам нужен снимок текущих данных.
 
-> **Важно:** `checkOwnership()` из Task 4 возвращает минимальный `OwnedProductRecord` (только `id, sellerId, deletedAt, updatedAt`) — этого недостаточно для сравнения. Для update нужен отдельный fetch с полным набором полей. Можно вынести в отдельный приватный метод:
->
-> ```ts
-> private async fetchCurrentProduct(productId: string, sellerId: string): Promise<CurrentOwnedProduct> {
->   const product = await this.db.product.findFirst({
->     where: { id: productId, sellerId, deletedAt: null },
->     select: {
->       id: true, sellerId: true, slug: true, name: true,
->       description: true, priceCents: true, currency: true,
->       stock: true, deletedAt: true, updatedAt: true,
->       categoryId: true,
->     },
->   });
->   if (!product) throw new NotFoundError('Product not found');
->   return product;
-> }
-> ```
->
-> Или добавить поля в существующий `checkOwnership` select — на твое усмотрение. Главное — не делать два отдельных `findFirst` для ownership и для данных.
-
-Это можно оформить отдельным helper:
+Удобный тип:
 
 ```ts
-function hasEffectiveProductChanges(
-  current: CurrentOwnedProduct,
-  input: UpdateSellerProductInput,
-): boolean {
-  if (input.slug !== undefined && input.slug !== current.slug) return true;
-  if (input.name !== undefined && input.name !== current.name) return true;
-  if (input.description !== undefined && input.description !== current.description) return true;
-  if (input.priceCents !== undefined && input.priceCents !== current.priceCents) return true;
-  if (input.currency !== undefined && input.currency.toUpperCase() !== current.currency) return true;
-  if (input.categoryId !== undefined && input.categoryId !== current.categoryId) return true;
-  return false;
-}
-```
-
-Логика проста: пробегаем по каждому полю — если оно пришло в запросе И отличается от текущего значения, значит изменения есть.
-
-Почему это важно:
-
-- меньше ложных cache invalidations;
-- audit trail чище;
-- retry клиента не производит лишних side-effects;
-- это хороший senior-level аргумент на интервью.
-
-### 3. Не смешивай общий PATCH и stock PATCH
-
-Даже если в DTO разрешен `stock`, curriculum отдельно требует:
-
-```txt
-PATCH /api/v1/seller/products/:id/stock
-```
-
-Поэтому в общем update endpoint лучше решить одно из двух:
-
-1. временно оставить `stock` и здесь, но потом сузить contract;
-2. сразу убрать `stock` из общего PATCH и обновлять его только через специализированный endpoint.
-
-Для Day 5 лучше второй вариант.
-
-Почему:
-
-- inventory change почти всегда deserves отдельный audit path;
-- business intent у stock update отдельный;
-- меньше риск случайно объединить “изменение карточки товара” и “складскую операцию”.
-
-Если выберешь второй вариант, явно поправь DTO и task notes.
-
-### 4. Обнови controller и router
-
-Нужны route и handler примерно такого вида:
-
-```ts
-PATCH /api/v1/seller/products/:id
-```
-
-Controller должен:
-
-- взять seller context из auth stub;
-- взять `params` и `body` только из `res.locals.validated`;
-- вызвать `productsService.updateSellerProduct(...)`;
-- вернуть согласованный envelope с `requestId`.
-
-### 5. Подумай о slug conflicts
-
-PATCH может менять `slug`.
-
-Значит нужно заранее решить, как surface-ить уникальный конфликт:
-
-- Prisma unique violation не должна уходить как raw 500;
-- лучше маппить ее в controlled `409 Conflict`.
-
-Это не обязательно закрывать fully в этом task, но уже здесь нужно помнить про это в error contract.
-
-## Что не надо делать
-
-- не формируй Prisma update data через spread всего DTO без фильтра;
-- не считай пустой PATCH успешным meaningful update;
-- не позволяй повторному PATCH зря bump-ать `updatedAt`;
-- не бери ownership из controller без service-level повторной проверки.
-
-## Как проверить
-
-- PATCH меняет только переданные поля;
-- неприсланные поля остаются без изменений;
-- повторный PATCH тем же payload не создает новую мутацию;
-- owner mismatch и missing product дают одинаковый `404`;
-- response envelope остается согласованным с остальным API.
-
-## Короткий чеклист
-
-- [ ] реализован partial update builder
-- [ ] пустой PATCH body не проходит
-- [ ] no-op PATCH возвращает текущую сущность без лишнего update
-- [ ] `updatedAt` не меняется от повторного одинакового PATCH
-- [ ] controller/router используют только validated input + auth context
-
----
-
-## Подсказка: полная реализация
-
-### 1. Новые типы в `products.types.ts`
-
-Добавь в конец файла:
-
-```ts
-export type UpdateSellerProductInput = {
-  categoryId?: string;
-  slug?: string;
-  name?: string;
-  description?: string | null;
-  priceCents?: number;
-  currency?: string;
-};
-
 export type CurrentOwnedProduct = {
   id: string;
   sellerId: string;
+  categoryId: string;
   slug: string;
   name: string;
   description: string | null;
@@ -253,54 +110,16 @@ export type CurrentOwnedProduct = {
   stock: number;
   deletedAt: Date | null;
   updatedAt: Date;
-  categoryId: string;
 };
 ```
 
-### 2. Добавить helpers в `products.write.ts`
+`stock` здесь может остаться в типе, потому что это **снимок строки**, а не DTO общего PATCH.
 
-```ts
-import type { CurrentOwnedProduct, UpdateSellerProductInput } from './products.types';
+## Шаг 3. Добавь метод `fetchCurrentProduct(...)`
 
-export function buildUpdateProductData(
-  input: UpdateSellerProductInput,
-): Prisma.ProductUpdateInput {
-  return {
-    ...(input.categoryId !== undefined
-      ? { category: { connect: { id: input.categoryId } } }
-      : {}),
-    ...(input.slug !== undefined ? { slug: input.slug } : {}),
-    ...(input.name !== undefined ? { name: input.name } : {}),
-    ...(input.description !== undefined ? { description: input.description } : {}),
-    ...(input.priceCents !== undefined ? { priceCents: input.priceCents } : {}),
-    ...(input.currency !== undefined ? { currency: input.currency.toUpperCase() } : {}),
-  };
-}
+`checkOwnership()` из Task 4 возвращает минимальную запись. Для no-op comparison этого мало.
 
-export function hasEffectiveProductChanges(
-  current: CurrentOwnedProduct,
-  input: UpdateSellerProductInput,
-): boolean {
-  if (input.slug !== undefined && input.slug !== current.slug) return true;
-  if (input.name !== undefined && input.name !== current.name) return true;
-  if (input.description !== undefined && input.description !== current.description) return true;
-  if (input.priceCents !== undefined && input.priceCents !== current.priceCents) return true;
-  if (input.currency !== undefined && input.currency.toUpperCase() !== current.currency) return true;
-  if (input.categoryId !== undefined && input.categoryId !== current.categoryId) return true;
-  return false;
-}
-```
-
-### 3. Новые методы в `ProductsService`
-
-Добавь импорты в `products.service.ts`:
-
-```ts
-import { buildCreateProductData, buildUpdateProductData, hasEffectiveProductChanges } from './products.write';
-import type { CurrentOwnedProduct, UpdateSellerProductInput } from './products.types';
-```
-
-Добавь в класс `ProductsService`:
+Поэтому лучше сделать отдельный приватный метод:
 
 ```ts
 private async fetchCurrentProduct(
@@ -312,6 +131,7 @@ private async fetchCurrentProduct(
     select: {
       id: true,
       sellerId: true,
+      categoryId: true,
       slug: true,
       name: true,
       description: true,
@@ -320,13 +140,54 @@ private async fetchCurrentProduct(
       stock: true,
       deletedAt: true,
       updatedAt: true,
-      categoryId: true,
     },
   });
-  if (!product) throw new NotFoundError('Product not found');
+
+  if (!product) {
+    throw new NotFoundError('Product not found');
+  }
+
   return product;
 }
+```
 
+Почему отдельный метод удобен:
+
+- ownership и чтение current state остаются внутри service;
+- controller не думает о том, какие поля нужны для сравнения;
+- код проще читать.
+
+## Шаг 4. Добавь helper `hasEffectiveProductChanges(...)`
+
+Отдельная функция делает намерение очень явным:
+
+```ts
+export function hasEffectiveProductChanges(
+  current: CurrentOwnedProduct,
+  input: UpdateSellerProductInput,
+): boolean {
+  if (input.categoryId !== undefined && input.categoryId !== current.categoryId) return true;
+  if (input.slug !== undefined && input.slug !== current.slug) return true;
+  if (input.name !== undefined && input.name !== current.name) return true;
+  if (input.description !== undefined && input.description !== current.description) return true;
+  if (input.priceCents !== undefined && input.priceCents !== current.priceCents) return true;
+  if (
+    input.currency !== undefined &&
+    input.currency.toUpperCase() !== current.currency
+  ) {
+    return true;
+  }
+  return false;
+}
+```
+
+Если функция вернула `false`, значит PATCH ничего реально не меняет.
+
+## Шаг 5. Реализуй `updateSellerProduct(...)`
+
+Ориентир:
+
+```ts
 async updateSellerProduct(
   productId: string,
   sellerId: string,
@@ -335,12 +196,16 @@ async updateSellerProduct(
   const current = await this.fetchCurrentProduct(productId, sellerId);
 
   if (!hasEffectiveProductChanges(current, input)) {
-    // No-op: данные не изменились, не трогаем updatedAt
     const existing = await this.db.product.findFirst({
-      where: { id: productId },
+      where: { id: productId, sellerId, deletedAt: null },
       select: productPublicSelect,
     });
-    return mapProductToPublicRecord(existing!);
+
+    if (!existing) {
+      throw new NotFoundError('Product not found');
+    }
+
+    return mapProductToPublicRecord(existing);
   }
 
   const data = buildUpdateProductData(input);
@@ -351,46 +216,106 @@ async updateSellerProduct(
       data,
       select: productPublicSelect,
     });
+
     return mapProductToPublicRecord(updated);
-  } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
       throw new ConflictError('A product with this slug already exists');
     }
-    throw err;
+
+    throw error;
   }
 }
 ```
 
-### 4. PATCH handler в `seller.products.router.ts`
+### Почему no-op ветка делает отдельный read
 
-Добавь импорты:
+Потому что `CurrentOwnedProduct` содержит только поля для сравнения, а public API должен вернуть полную публичную форму с `category` и `seller` вложенными объектами.
 
-```ts
-import { updateSellerProductBodySchema } from './products.write.schemas';
-import type { UpdateSellerProductInput } from './products.types';
-```
+Это нормальный компромисс: лишний read происходит только на no-op пути.
 
-Добавь route после POST:
+## Шаг 6. Подключи `PATCH /api/v1/seller/products/:id`
+
+В router:
 
 ```ts
 router.patch(
   '/:id',
-  validate({ params: sellerProductParamsSchema, body: updateSellerProductBodySchema }),
+  validate({
+    params: sellerProductParamsSchema,
+    body: updateSellerProductBodySchema,
+  }),
   async (req, res, next) => {
     try {
       const { sellerId } = res.locals.sellerContext;
-      const { id } = res.locals.validated.params as { id: string };
-      const input = res.locals.validated.body as UpdateSellerProductInput;
-      const product = await deps.productsService.updateSellerProduct(id, sellerId, input);
+      const { id } = res.locals.validated.params as SellerProductParams;
+      const input =
+        res.locals.validated.body as UpdateSellerProductInput;
+
+      const product = await deps.productsService.updateSellerProduct(
+        id,
+        sellerId,
+        input,
+      );
+
       res.json({
         apiVersion: 'v1',
         data: product,
         error: null,
         requestId: res.locals.requestId,
       });
-    } catch (err) {
-      next(err);
+    } catch (error) {
+      next(error);
     }
   },
 );
 ```
+
+## Что означает idempotent PATCH в этом уроке
+
+Здесь это означает очень конкретную вещь:
+
+- если ты дважды подряд отправил один и тот же PATCH body;
+- второй запрос не должен создавать новую реальную mutation.
+
+Это полезно потому, что:
+
+- уменьшается шум в логах;
+- не дергаются лишние cache invalidations;
+- retry клиента становится безопаснее.
+
+## Подводные камни
+
+### Ошибка 1. Снова положить `stock` в общий PATCH builder
+
+Так ты разрушишь разграничение между обычным редактированием карточки и inventory update.
+
+### Ошибка 2. Делать update даже когда данные не изменились
+
+Это формально «работает», но создает лишние side-effects и нарушает смысл no-op PATCH.
+
+### Ошибка 3. Сравнивать `currency` без нормализации
+
+Если current value уже `USD`, а клиент прислал `usd`, нужно сравнивать после нормализации (`toUpperCase()`), иначе будет ложное изменение.
+
+## Как проверить
+
+После этого шага:
+
+- PATCH меняет только реально переданные поля;
+- `stock` через этот endpoint не меняется;
+- пустой body отклоняется валидацией;
+- owner mismatch и missing product дают одинаковый `404`;
+- повторный PATCH теми же значениями не вызывает реального update.
+
+## Короткий чеклист
+
+- [ ] `buildUpdateProductData(...)` не содержит `stock`
+- [ ] есть `fetchCurrentProduct(...)`
+- [ ] есть `hasEffectiveProductChanges(...)`
+- [ ] no-op PATCH возвращает текущую сущность без `update()`
+- [ ] `PATCH /api/v1/seller/products/:id` подключен и использует validated input
+- [ ] конфликт по `slug` маппится в `409`

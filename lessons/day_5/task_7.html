@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Day 5 · Task 7 · Mercato Pay</title>
+    <link rel="stylesheet" href="lesson.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">Mercato Pay · Day 5 Lesson</p>
+        <h1>Day 5 · Task 7</h1>
+        <p class="lead">Добавить доказательства корректности и документацию write-side: интеграционные тесты на seller mutations, проверку ownership secrecy и <code>docs/architecture/write-side-rules.md</code>.</p>
+        <div class="meta">
+          <span>Формат: урок</span>
+          <span>Источник: task_7.md</span>
+          <span>Рядом лежит оригинальный Markdown</span>
+        </div>
+      </header>
+      <section class="layout">
+        <aside class="toc">
+          <h2>Оглавление</h2>
+          <ol><li><a href="#цель">Цель</a></li><li><a href="#самая-важная-идея-этой-задачи">Самая важная идея этой задачи</a></li><li><a href="#не-изобретай-тестовый-мир-заново">Не изобретай тестовый мир заново</a></li><li><a href="#где-создать-тестовый-файл">Где создать тестовый файл</a></li><li><a href="#базовый-скелет-тестового-файла">Базовый скелет тестового файла</a></li><li><a href="#минимальная-матрица-тестов">Минимальная матрица тестов</a></li><li><a href="#шаг-1-напиши-happy-path-тест-на-create">Шаг 1. Напиши happy-path тест на create</a></li><li><a href="#шаг-2-проверь-strict-whitelist">Шаг 2. Проверь strict whitelist</a></li><li><a href="#шаг-3-докажи-ownership-secrecy">Шаг 3. Докажи ownership secrecy</a></li><li><a href="#шаг-4-проверь-patch-semantics">Шаг 4. Проверь PATCH semantics</a></li><li><a href="#шаг-5-проверь-stock-endpoint">Шаг 5. Проверь stock endpoint</a></li><li><a href="#шаг-6-проверь-soft-delete-целиком">Шаг 6. Проверь soft delete целиком</a></li><li><a href="#шаг-7-создай-docs-architecture-write-side-rules-md">Шаг 7. Создай `docs/architecture/write-side-rules.md`</a></li><li><a href="#что-обязательно-объяснить-в-документе">Что обязательно объяснить в документе</a></li><li class="sub"><a href="#почему-ownership-check-живет-в-service-layer">Почему ownership check живет в service layer</a></li><li class="sub"><a href="#почему-404-безопаснее-403">Почему `404` безопаснее `403`</a></li><li class="sub"><a href="#почему-zod-schema-недостаточно-без-builder-а">Почему Zod schema недостаточно без builder-а</a></li><li class="sub"><a href="#как-работает-soft-delete">Как работает soft delete</a></li><li><a href="#operational-smoke-checklist">Operational smoke checklist</a></li><li><a href="#почему-этот-документ-полезен-на-интервью">Почему этот документ полезен на интервью</a></li><li><a href="#как-проверить">Как проверить</a></li><li><a href="#короткий-чеклист">Короткий чеклист</a></li></ol>
+        </aside>
+        <article class="content">
+          <h2 id="цель">Цель</h2><p>Добавить доказательства корректности и документацию write-side: интеграционные тесты на seller mutations, проверку ownership secrecy и <code>docs/architecture/write-side-rules.md</code>.</p><p>После этой задачи Day 5 должен быть закрыт не только кодом, но и артефактами, которые можно показать:</p><ul><li>в PR;</li><li>на интервью;</li><li>при code review;</li><li>при расследовании regression.</li></ul><h2 id="самая-важная-идея-этой-задачи">Самая важная идея этой задачи</h2><p>На Day 5 мы уже не можем говорить: «ну вроде endpoint работает». Write-side требует доказательств.</p><p>Особенно важно доказать вот что:</p><ul><li>чужой seller не узнает, что ресурс существует;</li><li>soft delete реально скрывает товар из read endpoints;</li><li>stock endpoint не пропускает отрицательные значения;</li><li>write contract не разваливается при обычных happy-path сценариях.</li></ul><h2 id="не-изобретай-тестовый-мир-заново">Не изобретай тестовый мир заново</h2><p>В репозитории уже есть рабочая test infrastructure:</p><ul><li><code>createTestApp()</code></li><li><code>withCatalogFixture(...)</code></li><li><code>catalog-fixtures.ts</code>, который создает двух seller-ов: <code>alpha</code> и <code>beta</code></li></ul><p>Это очень важно. Не нужно писать новый хрупкий setup руками, если в проекте уже есть готовый способ поднимать тестовые данные.</p><h2 id="где-создать-тестовый-файл">Где создать тестовый файл</h2><p>Практичное место:</p><pre><code class="language-txt">apps/mercato-api/src/modules/products/products.write.http.test.ts</code></pre><h2 id="базовый-скелет-тестового-файла">Базовый скелет тестового файла</h2><p>Используй именно текущие helper-ы проекта:</p><pre><code class="language-ts">import request from &#x27;supertest&#x27;;
+import { describe, expect, it } from &#x27;vitest&#x27;;
+import { withCatalogFixture } from &#x27;../../test/catalog-fixtures&#x27;;
+import { createTestApp } from &#x27;../../test/create-test-app&#x27;;
+
+const app = createTestApp();</code></pre><p>Почему это правильная отправная точка:</p><ul><li><code>createTestApp()</code> поднимает реальный Express app этого проекта;</li><li><code>withCatalogFixture(...)</code> создаёт двух seller-ов и категории под конкретный тест;</li><li>тебе не нужно руками придумывать структуру <code>User</code> / <code>Seller</code> / <code>Category</code>.</li></ul><h2 id="минимальная-матрица-тестов">Минимальная матрица тестов</h2><p>День считается закрытым, если у тебя есть как минимум такие сценарии:</p><ul><li>create product happy path;</li><li>create отклоняет лишние поля;</li><li>general PATCH happy path;</li><li>PATCH пустым body дает <code>422</code>;</li><li>stock PATCH happy path;</li><li>stock PATCH с отрицательным значением дает <code>422</code>;</li><li>owner mismatch дает <code>404</code>;</li><li>missing product тоже дает <code>404</code>;</li><li>soft delete делает товар невидимым для <code>GET /api/v1/products/:id</code>.</li></ul><h2 id="шаг-1-напиши-happy-path-тест-на-create">Шаг 1. Напиши happy-path тест на create</h2><p>Ориентир:</p><pre><code class="language-ts">describe(&#x27;POST /api/v1/seller/products&#x27;, () =&gt; {
+  it(&#x27;seller creates product and gets public shape back&#x27;, async () =&gt; {
+    await withCatalogFixture(async (fixture) =&gt; {
+      const response = await request(app)
+        .post(&#x27;/api/v1/seller/products&#x27;)
+        .set(&#x27;x-seller-id&#x27;, fixture.sellers.alpha.id)
+        .send({
+          categoryId: fixture.categories.drinks.id,
+          slug: `day5-create-${Date.now()}`,
+          name: &#x27;Test Product&#x27;,
+          priceCents: 1500,
+          currency: &#x27;USD&#x27;,
+          stock: 10,
+        });
+
+      expect(response.status).toBe(201);
+      expect(response.body.data.name).toBe(&#x27;Test Product&#x27;);
+      expect(response.body.data.sellerId).toBeUndefined();
+      expect(response.body.requestId).toBeTruthy();
+    });
+  });
+});</code></pre><p>Что здесь проверяется:</p><ul><li>endpoint вообще работает;</li><li>response имеет public shape;</li><li>внутренний <code>sellerId</code> не утекает в API;</li><li><code>requestId</code> возвращается клиенту.</li></ul><h2 id="шаг-2-проверь-strict-whitelist">Шаг 2. Проверь strict whitelist</h2><p>Тест должен доказать, что лишнее поле режется validation boundary, а не silently игнорируется.</p><p>Пример сценария:</p><pre><code class="language-ts">.send({
+  categoryId: fixture.categories.drinks.id,
+  slug: `day5-strict-${Date.now()}`,
+  name: &#x27;Strict Test&#x27;,
+  priceCents: 100,
+  currency: &#x27;USD&#x27;,
+  stock: 5,
+  sellerId: &#x27;malicious-value&#x27;,
+})</code></pre><p>Ожидание:</p><ul><li>статус <code>422</code></li><li><code>error.code === &#x27;VALIDATION_ERROR&#x27;</code></li></ul><h2 id="шаг-3-докажи-ownership-secrecy">Шаг 3. Докажи ownership secrecy</h2><p>Это главный security-тест дня.</p><p>Нужен сценарий:</p><ol><li>seller <code>alpha</code> создает товар;</li><li>seller <code>beta</code> пытается его поменять;</li><li>другой запрос идет на несуществующий UUID;</li><li>оба ответа совпадают по смыслу.</li></ol><p>Ориентир:</p><pre><code class="language-ts">expect(foreignResponse.status).toBe(404);
+expect(missingResponse.status).toBe(404);
+expect(foreignResponse.body.error.code).toBe(missingResponse.body.error.code);</code></pre><p>Почему это важно:</p><ul><li>тест фиксирует security contract;</li><li>если кто-то позже «улучшит» код и вернет <code>403</code>, тест это поймает.</li></ul><h2 id="шаг-4-проверь-patch-semantics">Шаг 4. Проверь PATCH semantics</h2><p>Отдельные тесты нужны на:</p><ul><li>обычный partial update;</li><li>пустой body -&gt; <code>422</code>;</li><li>неприсланные поля не меняются.</li></ul><p>Пример мысли:</p><ul><li>до PATCH <code>priceCents = 500</code></li><li>PATCH body меняет только <code>name</code></li><li>после PATCH <code>name</code> изменился, <code>priceCents</code> остался <code>500</code></li></ul><h2 id="шаг-5-проверь-stock-endpoint">Шаг 5. Проверь stock endpoint</h2><p>Тут нужны как минимум два сценария:</p><ul><li>happy path: stock меняется;</li><li>validation path: отрицательный stock получает <code>422</code>.</li></ul><p>Это именно тот endpoint, который закрывает Boss Fight Day 5.</p><h2 id="шаг-6-проверь-soft-delete-целиком">Шаг 6. Проверь soft delete целиком</h2><p>Хороший end-to-end сценарий:</p><ol><li>seller создает товар;</li><li><code>GET /api/v1/products/:id</code> видит его;</li><li>seller удаляет товар через <code>DELETE /api/v1/seller/products/:id</code>;</li><li>detail endpoint после этого возвращает <code>404</code>.</li></ol><p>Если хочешь сделать тест еще сильнее, можно дополнительно проверить, что товар пропал и из list endpoint.</p><h2 id="шаг-7-создай-docs-architecture-write-side-rules-md">Шаг 7. Создай <code>docs/architecture/write-side-rules.md</code></h2><p>Новый файл:</p><pre><code class="language-txt">docs/architecture/write-side-rules.md</code></pre><p>Минимальная структура документа:</p><pre><code class="language-`md"># Write-Side Rules
+
+## Context
+
+## Why Ownership Checks Live in the Service Layer
+
+## Why 404 Is Safer Than 403 for Ownership Violations
+
+## DTO Whitelist Rule
+
+## PATCH Semantics
+
+## Soft Delete Rule
+
+## Stock Update Rule
+
+## Audit Log Rule
+
+## Operational Smoke Checklist
+
+## Interview Answers</code></pre><p>Важно: это не шаблон с пустыми заголовками. Каждая секция должна быть реально заполнена.</p><h2 id="что-обязательно-объяснить-в-документе">Что обязательно объяснить в документе</h2><h3 id="почему-ownership-check-живет-в-service-layer">Почему ownership check живет в service layer</h3><p>Объяснение должно быть простым:</p><ul><li>middleware знает, <strong>кто</strong> пришел;</li><li>service знает, <strong>над каким ресурсом</strong> идет операция;</li><li>ownership требует сразу обе стороны.</li></ul><h3 id="почему-404-безопаснее-403">Почему <code>404</code> безопаснее <code>403</code></h3><p>Обязательно напиши человеческим языком:</p><ul><li><code>403</code> подтверждает существование ресурса;</li><li><code>404</code> скрывает эту информацию;</li><li>это снижает риск enumeration атак.</li></ul><h3 id="почему-zod-schema-недостаточно-без-builder-а">Почему Zod schema недостаточно без builder-а</h3><p>Здесь нужно честно объяснить:</p><ul><li>validation проверяет форму входа;</li><li>builder решает, как именно этот вход превратить в Prisma <code>data</code>;</li><li>это разные обязанности.</li></ul><h3 id="как-работает-soft-delete">Как работает soft delete</h3><p>Минимум, который должен быть явно сказан:</p><ul><li>строка остается в БД;</li><li><code>deletedAt</code> помечает удаление;</li><li>read-side скрывает такие строки;</li><li>это полезно для audit и расследований.</li></ul><h2 id="operational-smoke-checklist">Operational smoke checklist</h2><p>В документе полезно оставить короткий реальный протокол:</p><ol><li>создать seller product;</li><li>обновить <code>name</code>;</li><li>обновить <code>stock</code>;</li><li>удалить товар;</li><li>проверить, что detail endpoint вернул <code>404</code>;</li><li>найти mutation в логах по <code>requestId</code>.</li></ol><h2 id="почему-этот-документ-полезен-на-интервью">Почему этот документ полезен на интервью</h2><p>Потому что он превращает «я что-то накодил» в «я могу объяснить, какие правила у write-side и почему они такие».</p><p>Для senior/fullstack собеседования это большая разница.</p><h2 id="как-проверить">Как проверить</h2><p>Day 5 можно считать качественно закрытым, если:</p><ul><li>тесты реально покрывают owner mismatch vs missing product;</li><li>тесты покрывают create / patch / stock / delete;</li><li><code>write-side-rules.md</code> создан и заполнен;</li><li>ты можешь устно объяснить Boss Fight без подсматривания в код.</li></ul><h2 id="короткий-чеклист">Короткий чеклист</h2><ul><li>[ ] создан <code>products.write.http.test.ts</code></li><li>[ ] используются <code>createTestApp()</code> и <code>withCatalogFixture(...)</code></li><li>[ ] есть тесты на create / patch / stock / delete</li><li>[ ] есть отдельный тест на ownership secrecy</li><li>[ ] есть тест на negative stock -&gt; <code>422</code></li><li>[ ] создан <code>docs/architecture/write-side-rules.md</code></li></ul>
+          <p class="footer-note">HTML-версия сгенерирована из соседнего Markdown-файла для более удобного чтения в браузере.</p>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

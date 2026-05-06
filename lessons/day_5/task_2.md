@@ -2,30 +2,50 @@
 
 ## Цель
 
-Зафиксировать write-side HTTP contract для seller product endpoints: какие поля можно присылать, какие нельзя, как выглядит partial update и где проходит validation boundary.
+Зафиксировать write-side HTTP contract для seller product endpoints: какие поля можно присылать, какие нельзя, где проходит validation boundary и почему нельзя отправлять `req.body` в Prisma напрямую.
 
 После этой задачи должно быть ясно:
 
 - какие payloads принимает `POST /api/v1/seller/products`;
 - какие payloads принимает `PATCH /api/v1/seller/products/:id`;
-- как отдельно обновляется stock;
-- какие поля seller не имеет права менять напрямую;
-- как DTO whitelist защищает Prisma от `req.body`-driven update.
+- какой body принимает `PATCH /api/v1/seller/products/:id/stock`;
+- какие поля seller **не имеет права** задавать вручную;
+- как `validate(...)` и `res.locals.validated` защищают write-side.
 
-## Почему это отдельный шаг
+## Что уже есть
 
-Самая опасная ошибка Day 5:
+В проекте уже есть generic middleware:
 
-- быстро принять `req.body`;
-- пробросить его в `prisma.product.create()` или `prisma.product.update()`;
-- случайно разрешить клиенту прислать `sellerId`, `deletedAt`, `createdAt`, `updatedAt` или вообще лишние поля.
+```ts
+validate({ body, query, params })
+```
 
-Write-side без явного DTO contract быстро превращается в API, где:
+Оно:
 
-- backend теряет контроль над публичным contract;
-- миграции ломают старые запросы молча;
-- лишнее поле либо silently ignored, либо утекает глубже;
-- authorization и invariants становятся хрупкими.
+1. парсит входящие данные через Zod;
+2. если данные невалидны — кидает controlled `ValidationError`;
+3. если валидны — кладет результат в `res.locals.validated`.
+
+Это правило Day 4 никуда не делось. На Day 5 оно становится еще важнее, потому что речь идет уже не о чтении, а об изменении данных.
+
+## Почему эта задача идет раньше реализации handlers
+
+Для новичка самый опасный write-side анти-паттерн выглядит так:
+
+```ts
+await prisma.product.create({
+  data: req.body,
+});
+```
+
+Почему это плохо:
+
+- клиент начинает диктовать форму persistence-данных;
+- можно случайно разрешить `sellerId`, `deletedAt`, `createdAt`, `updatedAt`;
+- при изменении Prisma schema API тоже меняется «само собой», без явного решения;
+- authorization и business rules становятся хрупкими.
+
+Сначала мы фиксируем контракт. Только потом пишем сервисы и handlers.
 
 ## Какие endpoints покрываем
 
@@ -36,36 +56,41 @@ Day 5 требует четыре seller write endpoints:
 - `PATCH /api/v1/seller/products/:id/stock`
 - `DELETE /api/v1/seller/products/:id`
 
-В этой задаче нужно закрыть contract для первых трех. `DELETE` body не требует.
+В этой задаче нам нужно описать payload contract для первых трех. Для `DELETE` body не нужен.
 
-## Что именно нужно сделать
+## Где хранить write-side схемы
 
-### 1. Добавь отдельные Zod schema для write-side
-
-Практичное место:
-
-```txt
-apps/mercato-api/src/modules/products/products.schemas.ts
-```
-
-Либо, если файл уже сильно вырос:
+Самый понятный вариант для этого дня — отдельный файл:
 
 ```txt
 apps/mercato-api/src/modules/products/products.write.schemas.ts
 ```
 
-Это допустимо как локальное структурное улучшение.
+Почему отдельный файл лучше, чем всё складывать в `products.schemas.ts`:
 
-Нужны как минимум:
+- read-side и write-side разделены визуально;
+- файл легче читать;
+- в Day 5 много новых схем, и не хочется смешивать catalog read contract с seller mutation contract.
 
-- `sellerProductParamsSchema`
-- `createSellerProductBodySchema`
-- `updateSellerProductBodySchema`
-- `updateSellerProductStockBodySchema`
+## Шаг 1. Опиши params schema
 
-### 2. Зафиксируй whitelist для create
+Для write endpoints с `:id` нужен один и тот же contract:
 
-Для `POST /seller/products` seller должен уметь присылать только:
+```ts
+export const sellerProductParamsSchema = z.object({
+  id: z.string().uuid(),
+});
+```
+
+Почему UUID нужно валидировать сразу:
+
+- handler не должен получать мусорные id;
+- Prisma не должна первой узнавать, что id был сломан;
+- ошибки должны быть controlled `422`, а не случайными `500`.
+
+## Шаг 2. Опиши create body schema
+
+Для `POST /api/v1/seller/products` seller должен присылать только эти поля:
 
 - `categoryId`
 - `slug`
@@ -75,7 +100,32 @@ apps/mercato-api/src/modules/products/products.write.schemas.ts
 - `currency`
 - `stock`
 
-Seller не должен иметь права прислать:
+Минимальная схема:
+
+```ts
+export const createSellerProductBodySchema = z
+  .object({
+    categoryId: z.string().uuid(),
+    slug: z.string().trim().min(3).max(120),
+    name: z.string().trim().min(1).max(160),
+    description: z.string().trim().max(2000).nullable().optional(),
+    priceCents: z.coerce.number().int().min(0),
+    currency: z.string().trim().length(3),
+    stock: z.coerce.number().int().min(0),
+  })
+  .strict();
+```
+
+Что здесь важно для новичка:
+
+- `z.coerce.number()` превращает строку из HTTP в число;
+- `.int()` запрещает дробные значения вроде `19.99`;
+- `.min(0)` не пускает отрицательные значения;
+- `.strict()` запрещает лишние поля.
+
+### Какие поля клиент не должен присылать
+
+Никогда не разрешай в create body:
 
 - `id`
 - `sellerId`
@@ -83,37 +133,19 @@ Seller не должен иметь права прислать:
 - `updatedAt`
 - `deletedAt`
 
-Минимальная идея:
+Почему:
 
-```ts
-export const createSellerProductBodySchema = z
-  .object({
-    categoryId: z.string().uuid(),
-    slug: z.string().trim().min(3).max(120),
-    name: z.string().trim().min(1).max(160),
-    description: z.string().trim().max(2000).nullable().optional(),
-    priceCents: z.coerce.number().int().min(0),
-    currency: z.string().trim().length(3),
-    stock: z.coerce.number().int().min(0),
-  })
-  .strict();
-```
+- `id`, `createdAt`, `updatedAt` создает сервер;
+- `deletedAt` вообще внутреннее поле soft delete;
+- `sellerId` приходит из auth context, а не из body.
 
-Почему `.strict()` обязательно:
+## Шаг 3. Опиши общий PATCH body schema
 
-- unknown fields не должны quietly исчезать;
-- клиент сразу видит, что нарушил contract;
-- это защищает write whitelist и упрощает support/debug.
+Для `PATCH /api/v1/seller/products/:id` нам нужен **partial update**, то есть разрешены только те поля, которые реально можно менять через общий edit endpoint.
 
-### 3. Зафиксируй PATCH semantics
+Для этого дня лучше **не включать `stock`** в общий PATCH. Stock будет жить в отдельном endpoint.
 
-Для `PATCH /seller/products/:id` нужно разрешить только partial update:
-
-- прислано поле -> оно может измениться;
-- поле не прислано -> оно не должно трогаться;
-- `undefined` не должен превращаться в “стереть все”.
-
-Направление:
+Ориентир:
 
 ```ts
 export const updateSellerProductBodySchema = z
@@ -131,156 +163,192 @@ export const updateSellerProductBodySchema = z
   });
 ```
 
-Почему нужен отдельный stock endpoint, если `stock` можно держать и здесь:
+### Почему PATCH отличается от POST
 
-- curriculum явно требует `PATCH /:id/stock`;
-- inventory update обычно имеет свой security и audit trail;
-- на интервью полезно показать, что “массовое редактирование продукта” и “inventory mutation” не всегда одна и та же операция.
+В `POST` все обязательные поля должны прийти сразу.
 
-### 4. Сделай compile-time whitelist, а не только runtime whitelist
+В `PATCH` логика другая:
 
-Это уже часть Production Upgrade V2.
+- поле пришло -> можно обновить;
+- поле не пришло -> не трогаем;
+- пустой body -> это ошибка, потому что обновлять нечего.
 
-В `products.types.ts` выведи DTO types не вручную, а через Prisma input utility types.
+### Почему `description` может быть `null`
 
-Направление:
+Это отдельная тонкость, которую новичок часто пропускает.
+
+Если клиент прислал:
+
+```json
+{ "description": null }
+```
+
+это означает «очистить описание».
+
+А если поле `description` вообще не прислали, это означает «оставить как есть».
+
+Поэтому `null` и `undefined` — не одно и то же.
+
+## Шаг 4. Опиши stock PATCH body отдельно
+
+Для `PATCH /api/v1/seller/products/:id/stock` нужен очень узкий contract:
 
 ```ts
-type WritableProductFields = Pick<
-  Prisma.ProductCreateInput,
+export const updateSellerProductStockBodySchema = z
+  .object({
+    stock: z.coerce.number().int().min(0),
+  })
+  .strict();
+```
+
+Почему это отдельный endpoint:
+
+- inventory change — отдельное бизнес-действие;
+- его проще логировать;
+- его проще тестировать;
+- так меньше шанс случайно разрешить изменение лишних полей.
+
+## Шаг 5. Выведи типы из схем
+
+В `products.types.ts` не нужно вручную переписывать те же поля второй раз. Самый простой и безопасный путь — использовать `z.infer`.
+
+Пример:
+
+```ts
+import type { z } from 'zod';
+import {
+  createSellerProductBodySchema,
+  sellerProductParamsSchema,
+  updateSellerProductBodySchema,
+  updateSellerProductStockBodySchema,
+} from './products.write.schemas';
+
+export type SellerProductParams = z.infer<typeof sellerProductParamsSchema>;
+export type CreateSellerProductInput = z.infer<typeof createSellerProductBodySchema>;
+export type UpdateSellerProductInput = z.infer<typeof updateSellerProductBodySchema>;
+export type UpdateSellerProductStockInput = z.infer<
+  typeof updateSellerProductStockBodySchema
+>;
+```
+
+Почему это лучше ручного дублирования:
+
+- schema и type не расходятся;
+- меняешь Zod schema — TypeScript type обновляется автоматически;
+- меньше шансов забыть одно поле в одном из мест.
+
+## Шаг 6. Добавь compile-time guard для builder-ов
+
+Это более продвинутый, но очень полезный шаг.
+
+Идея такая: DTO мы выводим из Zod, а **builder**, который собирает Prisma `data`, дополнительно страхуем через `satisfies`.
+
+Пример для create:
+
+```ts
+const scalarData = {
+  slug: input.slug,
+  name: input.name,
+  description: input.description ?? null,
+  priceCents: input.priceCents,
+  currency: input.currency.toUpperCase(),
+  stock: input.stock,
+} satisfies Pick<
+  Prisma.ProductUncheckedCreateInput,
   'slug' | 'name' | 'description' | 'priceCents' | 'currency' | 'stock'
 >;
 ```
 
-А для relation input можно держать отдельный transport field:
+Что это дает:
 
-```ts
-type ProductCategoryReference = {
-  categoryId: string;
-};
+- если тип поля в Prisma schema изменится, TypeScript это подсветит;
+- если ты случайно попробуешь положить лишнее поле, TypeScript тоже это увидит;
+- при этом сам DTO остается понятным, потому что строится из Zod, а не из сложных Prisma utility types.
+
+> Если `satisfies` пока кажется сложным, это нормально. Для новичка важнее понять саму идею: transport contract и Prisma `data` должны быть явно описаны, а не вытекать друг из друга автоматически.
+
+## Что такое `res.locals.validated`
+
+Это объект, который заполняет middleware `validate(...)`.
+
+Схема движения данных такая:
+
+```txt
+HTTP request
+  ↓
+validate({ body, params })
+  ↓
+res.locals.validated
+  ↓
+handler
+  ↓
+service
 ```
 
-Идея здесь такая:
+То есть controller/handler больше не читает сырые `req.body` и `req.params`. Он работает только с уже проверенными данными.
 
-- если поле исчезнет из Prisma schema;
-- или его тип поменяется;
-- TypeScript должен сломаться в compile time.
+## Как это выглядит в router
 
-То есть DTO contract должен быть привязан к domain model, но не равен ей полностью.
-
-### 5. Отдельно опиши stock payload
-
-Для `PATCH /seller/products/:id/stock` лучше сделать явный body и не держать `stock` в общем PATCH:
+Пример для create endpoint:
 
 ```ts
-export const updateSellerProductStockBodySchema = z
-  .object({
-    stock: z.coerce.number().int().min(0),
-  })
-  .strict();
+router.post(
+  '/',
+  validate({ body: createSellerProductBodySchema }),
+  async (req, res, next) => {
+    const input = res.locals.validated.body as CreateSellerProductInput;
+    // передать input в service
+  },
+);
 ```
 
-Почему отдельный DTO лучше общего:
-
-- endpoint проще читать;
-- аудит логичнее;
-- business rule “stock не может быть отрицательным” живет в одном месте;
-- меньше шанс случайно разрешить price/name update там, где его быть не должно.
-
-## Дополнительное правило Day 5
-
-Никогда не делай так:
+Пример для PATCH stock endpoint:
 
 ```ts
-await prisma.product.update({
-  where: { id },
-  data: req.body,
-});
+router.patch(
+  '/:id/stock',
+  validate({
+    params: sellerProductParamsSchema,
+    body: updateSellerProductStockBodySchema,
+  }),
+  async (req, res, next) => {
+    const { id } = res.locals.validated.params as SellerProductParams;
+    const { stock } =
+      res.locals.validated.body as UpdateSellerProductStockInput;
+  },
+);
 ```
 
-Даже если перед этим был Zod parse.
+## Подводные камни
 
-Почему это все еще плохо:
+### Ошибка 1. Оставить `stock` и в общем PATCH, и в `/stock`
 
-- `req.body` транспортный объект, не service input;
-- поле может пройти parse, но не должно попасть в Prisma;
-- business rule и persistence rule должны сходиться в одном явном builder-е.
+Так можно сделать технически, но это размывает контракт. На Day 5 лучше выбрать одно правило и держать его последовательно: stock меняется только через `PATCH /:id/stock`.
+
+### Ошибка 2. Дублировать поля и в schema, и в type вручную
+
+Это почти гарантированный источник рассинхронизации. Лучше `z.infer`.
+
+### Ошибка 3. Использовать несуществующий helper `validateRequest(...)`
+
+В этом репозитории актуальный helper называется именно `validate(...)`.
 
 ## Как проверить
 
-- create DTO отклоняет лишние поля;
-- patch DTO отклоняет пустой body;
-- stock DTO не принимает отрицательные числа;
-- DTO types привязаны к Prisma model через `Pick<>` или родственные utility types;
-- controller читает только `res.locals.validated`.
+После этого шага у тебя должно быть так:
 
-**Что такое `res.locals.validated`?**  
-Это объект, который заполняет middleware валидации (из Day 4). Схема работы:
-
-```
-HTTP request
-  ↓
-validateRequest middleware  ← парсит body/params через Zod, кладет результат в res.locals.validated
-  ↓
-controller handler          ← берет данные из res.locals.validated, а не из req.body напрямую
-```
-
-Если валидатор не добавлен — `res.locals.validated` будет `undefined` и handler упадет. Убедись, что `validateRequest(schema)` стоит перед каждым write handler в router.
-
-**Заметка про `Pick<Prisma.ProductCreateInput, ...>`** — этот раздел (§4) использует продвинутый TypeScript. Если это пока непонятно, пропусти и вернись позже. Главное — не передавать `req.body` напрямую в Prisma.
+- create schema отклоняет лишние поля;
+- general PATCH schema отклоняет пустой body;
+- stock schema не принимает отрицательные значения;
+- типы для handlers выводятся из Zod схем;
+- handlers читают данные из `res.locals.validated`.
 
 ## Короткий чеклист
 
-- [ ] созданы Zod schema для create/update/stock update
-- [ ] write DTO используют strict whitelist
-- [ ] PATCH описан как partial update, а не как “частичный PUT”
-- [ ] compile-time typing DTO связан с Prisma input types
-- [ ] ни один write endpoint не опирается на raw `req.body`
-
----
-
-## Подсказка: полная реализация
-
-### `apps/mercato-api/src/modules/products/products.write.schemas.ts` (новый файл)
-
-```ts
-import { z } from 'zod';
-
-export const sellerProductParamsSchema = z.object({
-  id: z.string().uuid(),
-});
-
-export const createSellerProductBodySchema = z
-  .object({
-    categoryId: z.string().uuid(),
-    slug: z.string().trim().min(3).max(120),
-    name: z.string().trim().min(1).max(160),
-    description: z.string().trim().max(2000).nullable().optional(),
-    priceCents: z.coerce.number().int().min(0),
-    currency: z.string().trim().length(3),
-    stock: z.coerce.number().int().min(0),
-  })
-  .strict();
-
-export const updateSellerProductBodySchema = z
-  .object({
-    categoryId: z.string().uuid().optional(),
-    slug: z.string().trim().min(3).max(120).optional(),
-    name: z.string().trim().min(1).max(160).optional(),
-    description: z.string().trim().max(2000).nullable().optional(),
-    priceCents: z.coerce.number().int().min(0).optional(),
-    currency: z.string().trim().length(3).optional(),
-  })
-  .strict()
-  .refine((value) => Object.keys(value).length > 0, {
-    message: 'At least one field must be provided',
-  });
-
-export const updateSellerProductStockBodySchema = z
-  .object({
-    stock: z.coerce.number().int().min(0),
-  })
-  .strict();
-```
-
-Все четыре схемы из этого файла будут импортированы в `seller.products.router.ts` при добавлении handlers в Tasks 4–6.
+- [ ] создан `products.write.schemas.ts`
+- [ ] есть `sellerProductParamsSchema`
+- [ ] есть `createSellerProductBodySchema`
+- [ ] есть `updateSellerProductBodySchema` без `stock`
+- [ ] есть `updateSellerProductStockBodySchema`
+- [ ] входные типы выводятся через `z.infer`
+- [ ] Prisma builder-ы дополнительно страхуются compile-time guard через `satisfies`

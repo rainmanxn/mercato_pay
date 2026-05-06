@@ -2,219 +2,110 @@
 
 ## Цель
 
-Подготовить write-side data model к безопасным мутациям: добавить soft delete, ввести минимальные DB constraints и не сломать уже существующий read-side Day 4.
+Подготовить data model к безопасным seller-мутатциям: добавить soft delete, ввести DB-level constraints и сразу обновить read-side, чтобы удаленные товары не продолжали возвращаться публичным API.
 
 После этой задачи должно появиться:
 
-- `deletedAt` в `Product`;
+- поле `deletedAt` в `Product`;
 - migration для soft delete;
-- DB-level защита от отрицательного `stock` и невалидной цены;
-- обновленные read queries, которые не возвращают deleted products;
-- понимание, почему service validation без DB constraints недостаточна.
+- `CHECK` constraints на неотрицательные `priceCents` и `stock`;
+- обновленные read queries, которые скрывают soft-deleted товары;
+- понятное правило, почему service validation без DB protection недостаточна.
 
-## Почему это важно до написания write handlers
+## Почему это нужно сделать до write handlers
 
-Если сначала написать `DELETE` как hard delete, потом будет больно откатываться:
+Если сначала реализовать `DELETE` как hard delete, а потом вспоминать про audit trail и восстановление данных, придется переписывать поведение уже работающего API.
 
-- потеря audit trail;
-- сложнее дебажить “куда пропал товар”;
-- могут ломаться ссылки и будущие связи;
-- read-side придется потом переделывать повторно.
+Если сначала написать write-side без DB constraints, то сервер может быть «аккуратным», а база — нет. Любой баг, seed, ad-hoc script или raw SQL сможет записать отрицательный `stock` или `priceCents`.
 
-Если сначала написать write API без DB-level invariants:
+База данных — это последняя линия защиты данных. Поэтому Day 5 добавляет ограничения не только в код, но и в саму схему хранения.
 
-- сервис может защитить happy path;
-- но любая ошибка в другом коде, seed, script или raw SQL обойдет эти проверки;
-- база перестанет быть последней линией защиты данных.
+## Что нужно понять перед началом
 
-## Что именно нужно сделать
+### Что такое soft delete
 
-### 1. Обнови Prisma schema
+Soft delete — это не удаление строки из таблицы, а пометка вида:
 
-Файл:
+```txt
+deletedAt = текущая дата и время
+```
+
+Плюсы:
+
+- остается история;
+- можно расследовать инциденты;
+- не ломаются внешние ссылки и возможные будущие связи.
+
+Минус один, но важный: теперь все read-запросы должны помнить, что «живой продукт» — это продукт с `deletedAt = null`.
+
+### Почему DB constraints нужны, если уже есть Zod
+
+Zod защищает HTTP-вход.
+
+Но в базу данные попадают не только через HTTP. Есть ещё:
+
+- seed scripts;
+- тестовые helper-ы;
+- внутренние сервисы;
+- ручные SQL-операции.
+
+Поэтому правило «`stock >= 0`» должно жить и в API, и в БД.
+
+## Шаг 1. Добавь `deletedAt` в Prisma schema
+
+Открой:
 
 ```txt
 apps/mercato-api/prisma/schema.prisma
 ```
 
-Добавь в `Product`:
+И добавь в `model Product` новое поле:
 
 ```prisma
 deletedAt DateTime?
 ```
 
-Day 5 также требует groundwork под write safety. Поэтому разумно одновременно проверить:
+Самый понятный вариант — поставить его рядом с `stock`, `createdAt`, `updatedAt`, чтобы все поля жизненного цикла лежали рядом.
 
-- `priceCents` не должен быть отрицательным;
-- `stock` не должен быть отрицательным;
-- `currency` должна быть нормализована, например `USD`.
-
-Часть из этого Prisma schema выражает слабо, поэтому не бойся использовать SQL внутри migration.
-
-### 2. Создай migration для soft delete
-
-Команда:
-
-```bash
-pnpm --filter mercato-api exec prisma migrate dev --name add-product-soft-delete
-```
-
-Потом обязательно проверь SQL.
-
-Ожидаемая основа:
-
-```sql
-ALTER TABLE "Product" ADD COLUMN "deletedAt" TIMESTAMP(3);
-```
-
-### 3. Добавь DB-level constraints
-
-Это уже Production Upgrade, и его нельзя игнорировать.
-
-Если Prisma не выражает нужные правила declaratively, открой сгенерированный SQL migration и добавь `CHECK` constraints руками.
-
-Направление:
-
-```sql
-ALTER TABLE "Product"
-ADD CONSTRAINT "Product_priceCents_non_negative"
-CHECK ("priceCents" >= 0);
-
-ALTER TABLE "Product"
-ADD CONSTRAINT "Product_stock_non_negative"
-CHECK ("stock" >= 0);
-```
-
-Для currency можно выбрать прагматичный минимум:
-
-- либо оставить service-level `length(3)` + uppercase normalization;
-- либо добавить DB check на длину / uppercase pattern, если это удобно в SQL.
-
-Если добавляешь DB check на currency, обязательно объясни в комментарии задания или docs, зачем именно он нужен.
-
-### 4. Обнови read-side Day 4
-
-После появления `deletedAt` все read queries продуктов должны исключать soft-deleted rows.
-
-Это касается:
-
-- list endpoint;
-- product detail;
-- любых helper queries, которые ищут продукт по `id`.
-
-Практически это значит:
-
-- `buildProductsWhere()` должен добавлять `deletedAt: null`;
-- `getProductById()` больше не должен находить soft-deleted rows;
-- ownership helper Day 5 тоже должен работать только по live product, если это соответствует контракту.
-
-Почему важно сделать это сейчас:
-
-- иначе delete endpoint “успешно удалит” товар, но read API продолжит его отдавать;
-- checkpoint Day 5 требует именно soft delete с исключением из GET endpoints.
-
-### 5. Продумай уникальность `slug` после soft delete
-
-Это production-relevant вопрос, который лучше решить сразу.
-
-Есть два подхода:
-
-1. Удаленный продукт навсегда блокирует тот же `slug`.
-2. После soft delete seller может создать новый продукт с тем же `slug`.
-
-Для текущего дня безопаснее оставить поведение как есть: `slug` остается глобально уникальным даже после soft delete.
-
-Почему это нормальный первый шаг:
-
-- проще реализовать;
-- не требует partial unique index;
-- уменьшает количество миграционных решений в один день.
-
-Если хочешь ослабить правило позже, это уже отдельная миграция и отдельный trade-off.
-
-> **Что такое partial unique index?** — Это индекс, который обеспечивает уникальность только для строк, удовлетворяющих условию. Например: `slug` уникален только среди `deletedAt IS NULL` (то есть живых записей). Удаленные могут иметь тот же slug. Это полезно, но требует raw SQL миграции, которую Prisma не генерирует автоматически. Для Day 5 это не нужно — просто знай, что такое существует.
-
-## Важное замечание про state machine
-
-Production Upgrade V2 просит заложить pattern `active | inactive | deleted`.
-
-Для текущего repo разумный минимальный вариант:
-
-```txt
-Local Architecture Enhancement - not part of the canonical Build Delta in CURRICULUM.md v3.
-```
-
-Сделай маленький helper или type alias, который уже сейчас различает:
-
-- active
-- inactive
-- deleted
-
-Даже если в БД пока физически хранится только `deletedAt`, сам pattern можно зафиксировать в коде и документации.
-
-## Как проверить
-
-- migration успешно применяется;
-- `GET /api/v1/products` больше не возвращает soft-deleted товары;
-- `GET /api/v1/products/:id` дает 404 на soft-deleted товар;
-- отрицательный `stock` или `priceCents` не проходят не только через service, но и на уровне БД;
-- существующий seed и Day 4 read-side не ломаются.
-
-## Короткий чеклист
-
-- [ ] `Product.deletedAt` добавлен в Prisma schema
-- [ ] migration создана и проверена
-- [ ] DB constraints на non-negative price/stock добавлены
-- [ ] read-side фильтрует `deletedAt: null`
-- [ ] поведение `slug` после soft delete осознанно выбрано и задокументировано
-
----
-
-## Подсказка: полная реализация
-
-### 1. Изменение в `apps/mercato-api/prisma/schema.prisma`
-
-Найди модель `Product` и добавь одно поле перед закрывающей скобкой:
+Пример:
 
 ```prisma
 model Product {
-  id          String    @id @default(uuid())
+  id          String   @id @default(uuid())
   sellerId    String
   categoryId  String
-  slug        String    @unique
+  slug        String   @unique
   name        String
   description String?
   priceCents  Int
-  currency    String    @default("USD")
+  currency    String   @default("USD")
   stock       Int
-  deletedAt   DateTime?           // <-- ДОБАВИТЬ ЭТО
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-
-  seller   Seller   @relation(fields: [sellerId], references: [id], onDelete: Restrict)
-  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-
-  @@index([sellerId])
-  @@index([categoryId])
-  @@index([createdAt, id])
-  @@index([priceCents, createdAt, id])
-  @@index([name, createdAt, id])
+  deletedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 ```
 
-### 2. Создать migration
+## Шаг 2. Создай migration в режиме `--create-only`
+
+Это важный момент. Нам нужно не просто сгенерировать миграцию, а **успеть вручную дописать SQL constraints до её применения**.
+
+Поэтому используй такую команду:
 
 ```bash
-pnpm --filter mercato-api exec prisma migrate dev --name add-product-soft-delete
+pnpm --filter mercato-api exec prisma migrate dev --create-only --name add-product-soft-delete
 ```
 
-После этого Prisma создаст файл миграции в `prisma/migrations/`.
+Почему не обычный `migrate dev` сразу:
 
-### 3. Добавить CHECK constraints вручную в SQL миграции
+- обычная команда и создаст, и применит миграцию;
+- а нам нужно сначала открыть `migration.sql`, дописать туда `CHECK` constraints и только потом применять.
 
-Открой только что созданный файл миграции (путь вида `prisma/migrations/TIMESTAMP_add_product_soft_delete/migration.sql`).
+## Шаг 3. Открой `migration.sql` и допиши constraints
 
-Допиши в конец файла:
+Prisma создаст новую папку в `apps/mercato-api/prisma/migrations/...`.
+
+Внутри будет `migration.sql`. Там уже будет SQL на добавление `deletedAt`. В этот же файл нужно вручную добавить ограничения:
 
 ```sql
 ALTER TABLE "Product"
@@ -226,41 +117,140 @@ ADD CONSTRAINT "Product_stock_non_negative"
 CHECK ("stock" >= 0);
 ```
 
-Затем примени вручную (если migrate dev уже запускался без constraints):
+### Почему это безопасно для текущих данных
+
+В текущем seed все `priceCents` и `stock` уже неотрицательные. Значит constraint не сломает существующие строки.
+
+## Шаг 4. Примени migration
+
+После ручного редактирования SQL можно применять pending migration:
 
 ```bash
-pnpm --filter mercato-api exec prisma migrate resolve --applied MIGRATION_NAME
-# или просто пересоздай БД:
+pnpm --filter mercato-api exec prisma migrate dev
+```
+
+Prisma увидит, что migration уже лежит на диске, и применит её.
+
+### Если ты уже случайно применил «неполную» миграцию
+
+Для учебного локального проекта самый простой честный путь — сбросить локальную БД и применить миграции заново:
+
+```bash
 pnpm --filter mercato-api exec prisma migrate reset
 ```
 
-### 4. Обновить `buildProductsWhere` в `products.query.ts`
+Почему это лучший совет именно здесь:
 
-Найди строку:
+- это учебная среда, а не production;
+- не нужно объяснять новичку сложный manual repair потока миграций;
+- ты точно получаешь базу в ожидаемом состоянии.
 
-```ts
-const and: Prisma.ProductWhereInput[] = [];
-```
+## Шаг 5. Обнови read-side query для списка
 
-Замени на:
+После появления `deletedAt` read-side должен считать живыми только строки с `deletedAt: null`.
+
+В `apps/mercato-api/src/modules/products/products.query.ts` найди место, где собирается базовый массив условий, и добавь туда фильтр `deletedAt: null`.
+
+Идея такая:
 
 ```ts
 const and: Prisma.ProductWhereInput[] = [{ deletedAt: null }];
 ```
 
-Это единственное изменение — все остальные filters добавляются поверх этого базового условия.
+А затем поверх этого базового условия уже добавляются все остальные filters (`search`, `category`, `seller`, `price` и т.д.).
 
-### 5. Обновить `getProductById` в `products.service.ts`
+## Шаг 6. Обнови read-side query для одного товара
 
-`findUnique` не поддерживает дополнительные фильтры (только поля с `@unique`). Нужно заменить на `findFirst`:
+В `products.service.ts` нынешний `getProductById()` использует `findUnique({ where: { id } })`.
+
+После soft delete этого уже недостаточно, потому что нам нужно фильтровать и по `id`, и по `deletedAt`.
+
+Значит метод нужно перевести на `findFirst`:
 
 ```ts
 async getProductById(id: string): Promise<PublicProductRecord> {
   const product = await this.db.product.findFirst({
-    where: { id, deletedAt: null },   // findFirst вместо findUnique
+    where: { id, deletedAt: null },
     select: productPublicSelect,
   });
-  if (!product) throw new NotFoundError('Product not found');
+
+  if (!product) {
+    throw new NotFoundError('Product not found');
+  }
+
   return mapProductToPublicRecord(product);
 }
 ```
+
+### Почему не `findUnique`
+
+Потому что `findUnique` принимает только уникальные поля. Он не умеет «уникальное поле + дополнительный фильтр». Для soft delete здесь честнее использовать `findFirst`.
+
+## Шаг 7. Осознанно выбери поведение `slug` после soft delete
+
+В текущем проекте `slug` уже объявлен как `@unique`.
+
+Значит после soft delete есть два пути:
+
+1. оставить все как есть — удаленный товар навсегда резервирует этот `slug`;
+2. усложнить схему и сделать уникальность только среди «живых» строк.
+
+Для Day 5 лучше выбрать первый вариант.
+
+Почему:
+
+- он проще для новичка;
+- не требует partial unique index;
+- не раздувает задачу миграциями.
+
+### Что такое partial unique index
+
+Это индекс, который обеспечивает уникальность только для строк, подходящих под условие, например:
+
+```sql
+deletedAt IS NULL
+```
+
+То есть одинаковые `slug` разрешены для удаленных строк, но запрещены среди активных. Это полезно, но для Day 5 не обязательно.
+
+## Подводные камни
+
+### Ошибка 1. Генерировать и сразу применять миграцию обычным `migrate dev`
+
+Тогда ты не успеешь дописать `CHECK` constraints в тот же migration SQL.
+
+### Ошибка 2. Добавить `deletedAt`, но забыть про read-side
+
+В таком случае delete endpoint будет «работать», а публичный каталог все равно будет показывать удаленные товары.
+
+### Ошибка 3. Пытаться «дочинить» уже примененную локальную миграцию через абстрактные команды
+
+Для учебного сценария здесь проще и безопаснее сделать `migrate reset`, чем путать новичка в repair-процедурах.
+
+## Как проверить
+
+После миграции и правок read-side:
+
+1. Prisma schema содержит `deletedAt`.
+2. В SQL migration есть оба `CHECK` constraint.
+3. `GET /api/v1/products` не возвращает soft-deleted строки.
+4. `GET /api/v1/products/:id` возвращает `404`, если у строки `deletedAt` уже заполнен.
+5. Seed продолжает работать.
+
+Проверочные команды:
+
+```bash
+pnpm --filter mercato-api exec prisma migrate status
+pnpm --filter mercato-api exec prisma db seed
+pnpm --filter mercato-api type-check
+```
+
+## Короткий чеклист
+
+- [ ] в `Product` добавлен `deletedAt`
+- [ ] migration создан через `--create-only`
+- [ ] в `migration.sql` вручную добавлены `CHECK` constraints
+- [ ] pending migration применена только после ручной правки SQL
+- [ ] list endpoint фильтрует `deletedAt: null`
+- [ ] detail endpoint тоже скрывает soft-deleted товар
+- [ ] решение по `slug` после soft delete выбрано и зафиксировано

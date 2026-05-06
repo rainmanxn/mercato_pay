@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Day 5 · Task 4 · Mercato Pay</title>
+    <link rel="stylesheet" href="lesson.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">Mercato Pay · Day 5 Lesson</p>
+        <h1>Day 5 · Task 4</h1>
+        <p class="lead">Реализовать базовый seller write service: создание товара и ownership-проверку, которая не раскрывает существование чужих ресурсов.</p>
+        <div class="meta">
+          <span>Формат: урок</span>
+          <span>Источник: task_4.md</span>
+          <span>Рядом лежит оригинальный Markdown</span>
+        </div>
+      </header>
+      <section class="layout">
+        <aside class="toc">
+          <h2>Оглавление</h2>
+          <ol><li><a href="#цель">Цель</a></li><li><a href="#почему-ownership-check-центральная-идея-day-5">Почему ownership check — центральная идея Day 5</a></li><li><a href="#что-уже-есть-в-проекте">Что уже есть в проекте</a></li><li><a href="#какие-типы-нужно-добавить">Какие типы нужно добавить</a></li><li><a href="#шаг-1-реализуй-checkownership">Шаг 1. Реализуй `checkOwnership(...)`</a></li><li class="sub"><a href="#почему-здесь-findfirst-а-не-findunique">Почему здесь `findFirst`, а не `findUnique`</a></li><li><a href="#шаг-2-вынеси-сборку-create-payload-в-отдельный-helper">Шаг 2. Вынеси сборку create payload в отдельный helper</a></li><li class="sub"><a href="#почему-sellerid-не-берется-из-body">Почему `sellerId` не берется из body</a></li><li><a href="#шаг-3-реализуй-createsellerproduct">Шаг 3. Реализуй `createSellerProduct(...)`</a></li><li><a href="#шаг-4-добавь-controlled-обработку-конфликта-по-slug">Шаг 4. Добавь controlled обработку конфликта по `slug`</a></li><li><a href="#шаг-5-подключи-post-api-v1-seller-products">Шаг 5. Подключи `POST /api/v1/seller/products`</a></li><li class="sub"><a href="#почему-201-а-не-200">Почему `201`, а не `200`</a></li><li><a href="#подводные-камни">Подводные камни</a></li><li class="sub"><a href="#ошибка-1-делать-ownership-check-в-controller-а-не-в-service">Ошибка 1. Делать ownership check в controller, а не в service</a></li><li class="sub"><a href="#ошибка-2-возвращать-raw-prisma-model-после-create">Ошибка 2. Возвращать raw Prisma model после create</a></li><li class="sub"><a href="#ошибка-3-кастовать-validated-body-в-prisma-productcreateinput">Ошибка 3. Кастовать validated body в `Prisma.ProductCreateInput`</a></li><li><a href="#как-проверить">Как проверить</a></li><li><a href="#короткий-чеклист">Короткий чеклист</a></li></ol>
+        </aside>
+        <article class="content">
+          <h2 id="цель">Цель</h2><p>Реализовать базовый seller write service: создание товара и ownership-проверку, которая не раскрывает существование чужих ресурсов.</p><p>После этой задачи в <code>ProductsService</code> должно появиться:</p><ul><li><code>checkOwnership(productId, sellerId)</code> helper;</li><li><code>createSellerProduct(sellerId, input)</code>;</li><li>отдельный builder для create payload;</li><li>controlled поведение на чужой или отсутствующий продукт.</li></ul><h2 id="почему-ownership-check-центральная-идея-day-5">Почему ownership check — центральная идея Day 5</h2><p>На read-side Day 4 у нас был публичный каталог. Там вопрос собственности почти не вставал.</p><p>На write-side всё наоборот: любой mutation endpoint должен понимать не только <strong>что</strong> хотят изменить, но и <strong>имеет ли caller право это делать</strong>.</p><p>Самое важное правило этого дня:</p><ul><li>product не найден -&gt; <code>404</code></li><li>product существует, но принадлежит другому seller -&gt; тоже <code>404</code></li></ul><p>Почему не <code>403</code>:</p><ul><li><code>403</code> подтверждает, что ресурс существует;</li><li>это помогает enumeration-атакам;</li><li>а <code>404</code> делает «чужой» ресурс неотличимым от несуществующего.</li></ul><h2 id="что-уже-есть-в-проекте">Что уже есть в проекте</h2><p>Ты уже можешь опереться на готовые части:</p><ul><li><code>productPublicSelect</code> — публичная проекция продукта;</li><li><code>mapProductToPublicRecord()</code> — mapper в API-вид;</li><li><code>PublicProductRecord</code> — тип public ответа;</li><li><code>AuthService</code> и <code>SellerContext</code> из Task 1;</li><li><code>deletedAt</code> и скрытие soft-deleted строк из Task 3.</li></ul><h2 id="какие-типы-нужно-добавить">Какие типы нужно добавить</h2><p>В <code>products.types.ts</code> удобно добавить тип результата ownership check:</p><pre><code class="language-ts">export type OwnedProductRecord = {
+  id: string;
+  sellerId: string;
+  deletedAt: Date | null;
+  updatedAt: Date;
+};</code></pre><p>А тип входа create endpoint лучше не дублировать вручную, а уже взять из Task 2:</p><pre><code class="language-ts">export type CreateSellerProductInput = z.infer&lt;typeof createSellerProductBodySchema&gt;;</code></pre><h2 id="шаг-1-реализуй-checkownership">Шаг 1. Реализуй <code>checkOwnership(...)</code></h2><p>Этот helper должен жить внутри <code>ProductsService</code> и делать одну четкую вещь: находить продукт только если он:</p><ul><li>существует;</li><li>принадлежит этому seller;</li><li>не удален (<code>deletedAt: null</code>).</li></ul><p>Ориентир:</p><pre><code class="language-ts">private async checkOwnership(
+  productId: string,
+  sellerId: string,
+): Promise&lt;OwnedProductRecord&gt; {
+  const product = await this.db.product.findFirst({
+    where: {
+      id: productId,
+      sellerId,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      sellerId: true,
+      deletedAt: true,
+      updatedAt: true,
+    },
+  });
+
+  if (!product) {
+    throw new NotFoundError(&#x27;Product not found&#x27;);
+  }
+
+  return product;
+}</code></pre><h3 id="почему-здесь-findfirst-а-не-findunique">Почему здесь <code>findFirst</code>, а не <code>findUnique</code></h3><p>Потому что у нас три условия сразу:</p><ul><li><code>id</code></li><li><code>sellerId</code></li><li><code>deletedAt: null</code></li></ul><p>Это не один уникальный lookup, а комбинация условий. Поэтому <code>findFirst</code> здесь нормальный и понятный инструмент.</p><h2 id="шаг-2-вынеси-сборку-create-payload-в-отдельный-helper">Шаг 2. Вынеси сборку create payload в отдельный helper</h2><p>Новый файл:</p><pre><code class="language-txt">apps/mercato-api/src/modules/products/products.write.ts</code></pre><p>Зачем он нужен:</p><ul><li>чтобы Prisma <code>data</code> не размазывался по service methods;</li><li>чтобы transport input и persistence mapping были разделены;</li><li>чтобы этот код было легче тестировать и читать.</li></ul><p>Пример:</p><pre><code class="language-ts">import type { Prisma } from &#x27;@prisma/client&#x27;;
+import type { CreateSellerProductInput } from &#x27;./products.types&#x27;;
+
+export function buildCreateProductData(
+  input: CreateSellerProductInput,
+  sellerId: string,
+): Prisma.ProductCreateInput {
+  const scalarData = {
+    slug: input.slug,
+    name: input.name,
+    description: input.description ?? null,
+    priceCents: input.priceCents,
+    currency: input.currency.toUpperCase(),
+    stock: input.stock,
+  } satisfies Pick&lt;
+    Prisma.ProductUncheckedCreateInput,
+    &#x27;slug&#x27; | &#x27;name&#x27; | &#x27;description&#x27; | &#x27;priceCents&#x27; | &#x27;currency&#x27; | &#x27;stock&#x27;
+  &gt;;
+
+  return {
+    ...scalarData,
+    seller: { connect: { id: sellerId } },
+    category: { connect: { id: input.categoryId } },
+  };
+}</code></pre><h3 id="почему-sellerid-не-берется-из-body">Почему <code>sellerId</code> не берется из body</h3><p>Потому что seller identity уже пришла из auth stub:</p><pre><code class="language-ts">const { sellerId } = res.locals.sellerContext;</code></pre><p>Если бы клиент мог сам прислать <code>sellerId</code>, он мог бы создавать товары «от имени» другого продавца.</p><h2 id="шаг-3-реализуй-createsellerproduct">Шаг 3. Реализуй <code>createSellerProduct(...)</code></h2><p>Метод сервиса должен:</p><ol><li>принять <code>sellerId</code> и уже валидированный <code>input</code>;</li><li>собрать Prisma <code>data</code> через builder;</li><li>создать запись;</li><li>вернуть public shape.</li></ol><p>Ориентир:</p><pre><code class="language-ts">async createSellerProduct(
+  sellerId: string,
+  input: CreateSellerProductInput,
+): Promise&lt;PublicProductRecord&gt; {
+  const data = buildCreateProductData(input, sellerId);
+
+  const product = await this.db.product.create({
+    data,
+    select: productPublicSelect,
+  });
+
+  return mapProductToPublicRecord(product);
+}</code></pre><h2 id="шаг-4-добавь-controlled-обработку-конфликта-по-slug">Шаг 4. Добавь controlled обработку конфликта по <code>slug</code></h2><p><code>slug</code> в текущей схеме уникален.</p><p>Если seller попытается создать продукт с уже занятым <code>slug</code>, Prisma кинет known request error. Его нужно перевести в controlled <code>409 Conflict</code>, а не отдавать как сырой <code>500</code>.</p><p>Ориентир:</p><pre><code class="language-ts">try {
+  // create logic
+} catch (error) {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &amp;&amp;
+    error.code === &#x27;P2002&#x27;
+  ) {
+    throw new ConflictError(&#x27;A product with this slug already exists&#x27;);
+  }
+
+  throw error;
+}</code></pre><h2 id="шаг-5-подключи-post-api-v1-seller-products">Шаг 5. Подключи <code>POST /api/v1/seller/products</code></h2><p>В <code>seller.products.router.ts</code> добавь route:</p><pre><code class="language-ts">router.post(
+  &#x27;/&#x27;,
+  validate({ body: createSellerProductBodySchema }),
+  async (req, res, next) =&gt; {
+    try {
+      const { sellerId } = res.locals.sellerContext;
+      const input =
+        res.locals.validated.body as CreateSellerProductInput;
+
+      const product = await deps.productsService.createSellerProduct(
+        sellerId,
+        input,
+      );
+
+      res.status(201).json({
+        apiVersion: &#x27;v1&#x27;,
+        data: product,
+        error: null,
+        requestId: res.locals.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);</code></pre><h3 id="почему-201-а-не-200">Почему <code>201</code>, а не <code>200</code></h3><p><code>201 Created</code> лучше выражает смысл операции: ресурс был создан.</p><h2 id="подводные-камни">Подводные камни</h2><h3 id="ошибка-1-делать-ownership-check-в-controller-а-не-в-service">Ошибка 1. Делать ownership check в controller, а не в service</h3><p>Так его легче забыть на другом route. Правило собственности должно жить рядом с самой бизнес-операцией.</p><h3 id="ошибка-2-возвращать-raw-prisma-model-после-create">Ошибка 2. Возвращать raw Prisma model после create</h3><p>Day 4 уже перевел read-side на public projection. Write-side должен использовать тот же public contract.</p><h3 id="ошибка-3-кастовать-validated-body-в-prisma-productcreateinput">Ошибка 3. Кастовать validated body в <code>Prisma.ProductCreateInput</code></h3><p>Это плохой shortcut. DTO и Prisma input — не одно и то же. Между ними должен стоять явный builder.</p><h2 id="как-проверить">Как проверить</h2><p>После этого шага:</p><ul><li>seller может создать товар только «от своего имени»;</li><li><code>sellerId</code> не приходит из body;</li><li>уникальный конфликт по <code>slug</code> не уходит в <code>500</code>;</li><li>response после create имеет тот же public shape, что и read endpoints.</li></ul><p>Пример ручной проверки:</p><pre><code class="language-bash">curl -i -X POST http://localhost:3000/api/v1/seller/products           -H &quot;Content-Type: application/json&quot;           -H &quot;x-seller-id: SELLER_ID&quot;           -d &#x27;{
+    &quot;categoryId&quot;: &quot;CATEGORY_UUID&quot;,
+    &quot;slug&quot;: &quot;my-first-product&quot;,
+    &quot;name&quot;: &quot;My First Product&quot;,
+    &quot;priceCents&quot;: 1500,
+    &quot;currency&quot;: &quot;USD&quot;,
+    &quot;stock&quot;: 5
+  }&#x27;</code></pre><h2 id="короткий-чеклист">Короткий чеклист</h2><ul><li>[ ] в <code>ProductsService</code> есть <code>checkOwnership(...)</code></li><li>[ ] в <code>products.write.ts</code> есть <code>buildCreateProductData(...)</code></li><li>[ ] <code>createSellerProduct(...)</code> возвращает public shape</li><li>[ ] <code>POST /api/v1/seller/products</code> подключен через <code>validate(...)</code></li><li>[ ] <code>sellerId</code> не читается из body</li><li>[ ] конфликт по <code>slug</code> маппится в controlled <code>409</code></li></ul>
+          <p class="footer-note">HTML-версия сгенерирована из соседнего Markdown-файла для более удобного чтения в браузере.</p>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

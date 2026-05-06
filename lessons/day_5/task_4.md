@@ -2,84 +2,70 @@
 
 ## Цель
 
-Реализовать базовый seller write service: создание товара и универсальную ownership-проверку, которая не раскрывает существование чужих ресурсов.
+Реализовать базовый seller write service: создание товара и ownership-проверку, которая не раскрывает существование чужих ресурсов.
 
-После этой задачи в service layer должно появиться:
+После этой задачи в `ProductsService` должно появиться:
 
 - `checkOwnership(productId, sellerId)` helper;
-- `createSellerProduct(...)`;
-- базовая логика поиска и проверки product ownership;
-- единый подход “чужой товар выглядит так же, как несуществующий”.
+- `createSellerProduct(sellerId, input)`;
+- отдельный builder для create payload;
+- controlled поведение на чужой или отсутствующий продукт.
 
-## Почему ownership check — это core Day 5
+## Почему ownership check — центральная идея Day 5
 
-На read-side Day 4 система была mostly безопасна за счет того, что endpoint публичный.
+На read-side Day 4 у нас был публичный каталог. Там вопрос собственности почти не вставал.
 
-На write-side это уже не работает.
+На write-side всё наоборот: любой mutation endpoint должен понимать не только **что** хотят изменить, но и **имеет ли caller право это делать**.
 
-Если seller может узнать, что чужой продукт существует, по разнице между `403` и `404`, он получает лишний сигнал:
+Самое важное правило этого дня:
 
-- product id валиден;
-- ресурс реально существует;
-- можно строить enumeration атаки;
-- можно брутфорсить чужие ids и собирать информацию о чужих товарах.
+- product не найден -> `404`
+- product существует, но принадлежит другому seller -> тоже `404`
 
-Поэтому curriculum требует жесткое правило:
+Почему не `403`:
 
-- product not found -> `404`
-- product exists but belongs to another seller -> тоже `404`
+- `403` подтверждает, что ресурс существует;
+- это помогает enumeration-атакам;
+- а `404` делает «чужой» ресурс неотличимым от несуществующего.
 
-## Что уже есть в репозитории
+## Что уже есть в проекте
 
-Прежде чем писать новый код, важно знать, что уже существует и что нужно создать:
+Ты уже можешь опереться на готовые части:
 
-**Уже существует (использовать без изменений):**
-- `productPublicSelect` → `apps/mercato-api/src/modules/products/products.select.ts`
-- `mapProductToPublicRecord()` → `apps/mercato-api/src/modules/products/products.mapper.ts`
-- `PublicProductRecord` тип → `apps/mercato-api/src/modules/products/products.types.ts`
-- `NotFoundError` → `apps/mercato-api/src/common/errors.ts`
+- `productPublicSelect` — публичная проекция продукта;
+- `mapProductToPublicRecord()` — mapper в API-вид;
+- `PublicProductRecord` — тип public ответа;
+- `AuthService` и `SellerContext` из Task 1;
+- `deletedAt` и скрытие soft-deleted строк из Task 3.
 
-**Нужно создать:**
-- `OwnedProductRecord` тип (добавить в `products.types.ts`)
-- `CreateSellerProductInput` тип (добавить в `products.types.ts`)
-- `buildCreateProductData()` helper (создать в `products.write.ts` или в service)
+## Какие типы нужно добавить
 
-**Определения новых типов** (добавь в `products.types.ts`):
+В `products.types.ts` удобно добавить тип результата ownership check:
 
 ```ts
-// Минимальная запись продукта для ownership check
 export type OwnedProductRecord = {
   id: string;
   sellerId: string;
   deletedAt: Date | null;
   updatedAt: Date;
 };
-
-// То, что seller присылает при создании товара (после Zod parse)
-export type CreateSellerProductInput = {
-  categoryId: string;
-  slug: string;
-  name: string;
-  description?: string | null;
-  priceCents: number;
-  currency: string;
-  stock: number;
-};
 ```
 
----
+А тип входа create endpoint лучше не дублировать вручную, а уже взять из Task 2:
 
-## Что именно нужно сделать
-
-### 1. Опиши `checkOwnership(productId, sellerId)`
-
-Место:
-
-```txt
-apps/mercato-api/src/modules/products/products.service.ts
+```ts
+export type CreateSellerProductInput = z.infer<typeof createSellerProductBodySchema>;
 ```
 
-Направление:
+## Шаг 1. Реализуй `checkOwnership(...)`
+
+Этот helper должен жить внутри `ProductsService` и делать одну четкую вещь: находить продукт только если он:
+
+- существует;
+- принадлежит этому seller;
+- не удален (`deletedAt: null`).
+
+Ориентир:
 
 ```ts
 private async checkOwnership(
@@ -108,17 +94,80 @@ private async checkOwnership(
 }
 ```
 
-Почему `findFirst`, а не `findUnique` + отдельная проверка:
+### Почему здесь `findFirst`, а не `findUnique`
 
-- одним запросом сразу фильтруешь и по `id`, и по `sellerId`, и по `deletedAt`;
-- не нужно отдельное ветвление “нашли, но owner mismatch”;
-- контракт `404` получается естественным.
+Потому что у нас три условия сразу:
 
-### 2. Реализуй `createSellerProduct`
+- `id`
+- `sellerId`
+- `deletedAt: null`
 
-Create method должен принимать уже валидированный DTO, а не HTTP request.
+Это не один уникальный lookup, а комбинация условий. Поэтому `findFirst` здесь нормальный и понятный инструмент.
 
-Направление:
+## Шаг 2. Вынеси сборку create payload в отдельный helper
+
+Новый файл:
+
+```txt
+apps/mercato-api/src/modules/products/products.write.ts
+```
+
+Зачем он нужен:
+
+- чтобы Prisma `data` не размазывался по service methods;
+- чтобы transport input и persistence mapping были разделены;
+- чтобы этот код было легче тестировать и читать.
+
+Пример:
+
+```ts
+import type { Prisma } from '@prisma/client';
+import type { CreateSellerProductInput } from './products.types';
+
+export function buildCreateProductData(
+  input: CreateSellerProductInput,
+  sellerId: string,
+): Prisma.ProductCreateInput {
+  const scalarData = {
+    slug: input.slug,
+    name: input.name,
+    description: input.description ?? null,
+    priceCents: input.priceCents,
+    currency: input.currency.toUpperCase(),
+    stock: input.stock,
+  } satisfies Pick<
+    Prisma.ProductUncheckedCreateInput,
+    'slug' | 'name' | 'description' | 'priceCents' | 'currency' | 'stock'
+  >;
+
+  return {
+    ...scalarData,
+    seller: { connect: { id: sellerId } },
+    category: { connect: { id: input.categoryId } },
+  };
+}
+```
+
+### Почему `sellerId` не берется из body
+
+Потому что seller identity уже пришла из auth stub:
+
+```ts
+const { sellerId } = res.locals.sellerContext;
+```
+
+Если бы клиент мог сам прислать `sellerId`, он мог бы создавать товары «от имени» другого продавца.
+
+## Шаг 3. Реализуй `createSellerProduct(...)`
+
+Метод сервиса должен:
+
+1. принять `sellerId` и уже валидированный `input`;
+2. собрать Prisma `data` через builder;
+3. создать запись;
+4. вернуть public shape.
+
+Ориентир:
 
 ```ts
 async createSellerProduct(
@@ -136,206 +185,32 @@ async createSellerProduct(
 }
 ```
 
-Здесь важно три вещи:
+## Шаг 4. Добавь controlled обработку конфликта по `slug`
 
-1. `sellerId` приходит не из body, а из auth context.
-2. В Prisma `data` попадает только whitelist builder output.
-3. Response сразу использует public projection, а не сырую модель.
+`slug` в текущей схеме уникален.
 
-### 3. Сделай явный builder для Prisma `data`
+Если seller попытается создать продукт с уже занятым `slug`, Prisma кинет known request error. Его нужно перевести в controlled `409 Conflict`, а не отдавать как сырой `500`.
 
-Не собирай create/update payload inline прямо внутри метода.
-
-Лучше вынести маленькие helpers, например:
-
-```txt
-apps/mercato-api/src/modules/products/products.write.ts
-```
-
-или оставить рядом в service, если кода мало.
-
-Идея:
+Ориентир:
 
 ```ts
-function buildCreateProductData(
-  input: CreateSellerProductInput,
-  sellerId: string,
-): Prisma.ProductCreateInput {
-  return {
-    seller: { connect: { id: sellerId } },
-    category: { connect: { id: input.categoryId } },
-    slug: input.slug,
-    name: input.name,
-    description: input.description ?? null,
-    priceCents: input.priceCents,
-    currency: input.currency.toUpperCase(),
-    stock: input.stock,
-  };
-}
-```
-
-Почему builder лучше:
-
-- в одном месте видно, какие публичные поля маппятся в persistence layer;
-- нельзя случайно протащить transport garbage;
-- проще покрывать тестами отдельно от HTTP.
-
-### 4. Сразу продумай audit event shape
-
-Production Upgrade требует audit log для seller mutations.
-
-Даже если полная реализация будет в следующем task, уже сейчас полезно зафиксировать event payload:
-
-```ts
-type ProductAuditEvent = {
-  action: 'product.created' | 'product.updated' | 'product.stock_updated' | 'product.deleted';
-  sellerId: string;
-  productId: string;
-  requestId: string;
-};
-```
-
-Это поможет не расползтись по формату позже.
-
-## Что не надо делать
-
-- не читать `sellerId` из request body;
-- не возвращать `403` при owner mismatch;
-- не делать `product.create({ data: validatedBody as Prisma.ProductCreateInput })`;
-- не отдавать наружу raw result с `sellerId` / `categoryId`, если Day 4 уже перешел на public projection.
-
-## Как проверить
-
-- seller может создать продукт только “от своего имени”, которое пришло из auth context;
-- ownership helper на чужой или отсутствующий `id` всегда дает одинаковый `404`;
-- create endpoint не принимает hidden/internal fields;
-- response после create имеет тот же public shape, что и read endpoints.
-
-## Короткий чеклист
-
-- [ ] есть `checkOwnership(productId, sellerId)`
-- [ ] owner mismatch не отличается по ответу от missing product
-- [ ] create logic использует явный Prisma data builder
-- [ ] `sellerId` больше не контролируется клиентом
-- [ ] create response отдает public product shape
-
----
-
-## Подсказка: полная реализация
-
-### 1. Новые типы в `products.types.ts`
-
-Добавь в конец файла:
-
-```ts
-export type OwnedProductRecord = {
-  id: string;
-  sellerId: string;
-  deletedAt: Date | null;
-  updatedAt: Date;
-};
-
-export type CreateSellerProductInput = {
-  categoryId: string;
-  slug: string;
-  name: string;
-  description?: string | null;
-  priceCents: number;
-  currency: string;
-  stock: number;
-};
-```
-
-### 2. Новый файл `apps/mercato-api/src/modules/products/products.write.ts`
-
-```ts
-import type { Prisma } from '@prisma/client';
-import type { CreateSellerProductInput } from './products.types';
-
-export function buildCreateProductData(
-  input: CreateSellerProductInput,
-  sellerId: string,
-): Prisma.ProductCreateInput {
-  return {
-    seller: { connect: { id: sellerId } },
-    category: { connect: { id: input.categoryId } },
-    slug: input.slug,
-    name: input.name,
-    description: input.description ?? null,
-    priceCents: input.priceCents,
-    currency: input.currency.toUpperCase(),
-    stock: input.stock,
-  };
-}
-```
-
-### 3. Новые private методы в `ProductsService` (добавь в класс)
-
-Добавь импорты в начало `products.service.ts`:
-
-```ts
-import { Prisma } from '@prisma/client';
-import { ConflictError, NotFoundError } from '../../common/errors';
-import { buildCreateProductData } from './products.write';
-import type { CreateSellerProductInput, OwnedProductRecord } from './products.types';
-```
-
-Добавь методы в класс `ProductsService`:
-
-```ts
-private async checkOwnership(
-  productId: string,
-  sellerId: string,
-): Promise<OwnedProductRecord> {
-  const product = await this.db.product.findFirst({
-    where: {
-      id: productId,
-      sellerId,
-      deletedAt: null,
-    },
-    select: {
-      id: true,
-      sellerId: true,
-      deletedAt: true,
-      updatedAt: true,
-    },
-  });
-
-  if (!product) throw new NotFoundError('Product not found');
-  return product;
-}
-
-async createSellerProduct(
-  sellerId: string,
-  input: CreateSellerProductInput,
-): Promise<PublicProductRecord> {
-  try {
-    const data = buildCreateProductData(input, sellerId);
-    const product = await this.db.product.create({
-      data,
-      select: productPublicSelect,
-    });
-    return mapProductToPublicRecord(product);
-  } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      throw new ConflictError('A product with this slug already exists');
-    }
-    throw err;
+try {
+  // create logic
+} catch (error) {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002'
+  ) {
+    throw new ConflictError('A product with this slug already exists');
   }
+
+  throw error;
 }
 ```
 
-### 4. POST handler в `seller.products.router.ts`
+## Шаг 5. Подключи `POST /api/v1/seller/products`
 
-Добавь импорты в `seller.products.router.ts`:
-
-```ts
-import { validate } from '../../middleware/validate.middleware';
-import { createSellerProductBodySchema, sellerProductParamsSchema } from './products.write.schemas';
-import type { CreateSellerProductInput } from './products.types';
-```
-
-Добавь route внутри `createSellerProductsRouter` после `router.use(requireSeller(...))`:
+В `seller.products.router.ts` добавь route:
 
 ```ts
 router.post(
@@ -344,17 +219,72 @@ router.post(
   async (req, res, next) => {
     try {
       const { sellerId } = res.locals.sellerContext;
-      const input = res.locals.validated.body as CreateSellerProductInput;
-      const product = await deps.productsService.createSellerProduct(sellerId, input);
+      const input =
+        res.locals.validated.body as CreateSellerProductInput;
+
+      const product = await deps.productsService.createSellerProduct(
+        sellerId,
+        input,
+      );
+
       res.status(201).json({
         apiVersion: 'v1',
         data: product,
         error: null,
         requestId: res.locals.requestId,
       });
-    } catch (err) {
-      next(err);
+    } catch (error) {
+      next(error);
     }
   },
 );
 ```
+
+### Почему `201`, а не `200`
+
+`201 Created` лучше выражает смысл операции: ресурс был создан.
+
+## Подводные камни
+
+### Ошибка 1. Делать ownership check в controller, а не в service
+
+Так его легче забыть на другом route. Правило собственности должно жить рядом с самой бизнес-операцией.
+
+### Ошибка 2. Возвращать raw Prisma model после create
+
+Day 4 уже перевел read-side на public projection. Write-side должен использовать тот же public contract.
+
+### Ошибка 3. Кастовать validated body в `Prisma.ProductCreateInput`
+
+Это плохой shortcut. DTO и Prisma input — не одно и то же. Между ними должен стоять явный builder.
+
+## Как проверить
+
+После этого шага:
+
+- seller может создать товар только «от своего имени»;
+- `sellerId` не приходит из body;
+- уникальный конфликт по `slug` не уходит в `500`;
+- response после create имеет тот же public shape, что и read endpoints.
+
+Пример ручной проверки:
+
+```bash
+curl -i -X POST http://localhost:3000/api/v1/seller/products           -H "Content-Type: application/json"           -H "x-seller-id: SELLER_ID"           -d '{
+    "categoryId": "CATEGORY_UUID",
+    "slug": "my-first-product",
+    "name": "My First Product",
+    "priceCents": 1500,
+    "currency": "USD",
+    "stock": 5
+  }'
+```
+
+## Короткий чеклист
+
+- [ ] в `ProductsService` есть `checkOwnership(...)`
+- [ ] в `products.write.ts` есть `buildCreateProductData(...)`
+- [ ] `createSellerProduct(...)` возвращает public shape
+- [ ] `POST /api/v1/seller/products` подключен через `validate(...)`
+- [ ] `sellerId` не читается из body
+- [ ] конфликт по `slug` маппится в controlled `409`

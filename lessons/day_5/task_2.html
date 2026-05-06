@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Day 5 · Task 2 · Mercato Pay</title>
+    <link rel="stylesheet" href="lesson.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">Mercato Pay · Day 5 Lesson</p>
+        <h1>Day 5 · Task 2</h1>
+        <p class="lead">Зафиксировать write-side HTTP contract для seller product endpoints: какие поля можно присылать, какие нельзя, где проходит validation boundary и почему нельзя отправлять <code>req.body</code> в Prisma напрямую.</p>
+        <div class="meta">
+          <span>Формат: урок</span>
+          <span>Источник: task_2.md</span>
+          <span>Рядом лежит оригинальный Markdown</span>
+        </div>
+      </header>
+      <section class="layout">
+        <aside class="toc">
+          <h2>Оглавление</h2>
+          <ol><li><a href="#цель">Цель</a></li><li><a href="#что-уже-есть">Что уже есть</a></li><li><a href="#почему-эта-задача-идет-раньше-реализации-handlers">Почему эта задача идет раньше реализации handlers</a></li><li><a href="#какие-endpoints-покрываем">Какие endpoints покрываем</a></li><li><a href="#где-хранить-write-side-схемы">Где хранить write-side схемы</a></li><li><a href="#шаг-1-опиши-params-schema">Шаг 1. Опиши params schema</a></li><li><a href="#шаг-2-опиши-create-body-schema">Шаг 2. Опиши create body schema</a></li><li class="sub"><a href="#какие-поля-клиент-не-должен-присылать">Какие поля клиент не должен присылать</a></li><li><a href="#шаг-3-опиши-общий-patch-body-schema">Шаг 3. Опиши общий PATCH body schema</a></li><li class="sub"><a href="#почему-patch-отличается-от-post">Почему PATCH отличается от POST</a></li><li class="sub"><a href="#почему-description-может-быть-null">Почему `description` может быть `null`</a></li><li><a href="#шаг-4-опиши-stock-patch-body-отдельно">Шаг 4. Опиши stock PATCH body отдельно</a></li><li><a href="#шаг-5-выведи-типы-из-схем">Шаг 5. Выведи типы из схем</a></li><li><a href="#шаг-6-добавь-compile-time-guard-для-builder-ов">Шаг 6. Добавь compile-time guard для builder-ов</a></li><li><a href="#что-такое-res-locals-validated">Что такое `res.locals.validated`</a></li><li><a href="#как-это-выглядит-в-router">Как это выглядит в router</a></li><li><a href="#подводные-камни">Подводные камни</a></li><li class="sub"><a href="#ошибка-1-оставить-stock-и-в-общем-patch-и-в-stock">Ошибка 1. Оставить `stock` и в общем PATCH, и в `/stock`</a></li><li class="sub"><a href="#ошибка-2-дублировать-поля-и-в-schema-и-в-type-вручную">Ошибка 2. Дублировать поля и в schema, и в type вручную</a></li><li class="sub"><a href="#ошибка-3-использовать-несуществующий-helper-validaterequest">Ошибка 3. Использовать несуществующий helper `validateRequest(...)`</a></li><li><a href="#как-проверить">Как проверить</a></li><li><a href="#короткий-чеклист">Короткий чеклист</a></li></ol>
+        </aside>
+        <article class="content">
+          <h2 id="цель">Цель</h2><p>Зафиксировать write-side HTTP contract для seller product endpoints: какие поля можно присылать, какие нельзя, где проходит validation boundary и почему нельзя отправлять <code>req.body</code> в Prisma напрямую.</p><p>После этой задачи должно быть ясно:</p><ul><li>какие payloads принимает <code>POST /api/v1/seller/products</code>;</li><li>какие payloads принимает <code>PATCH /api/v1/seller/products/:id</code>;</li><li>какой body принимает <code>PATCH /api/v1/seller/products/:id/stock</code>;</li><li>какие поля seller <strong>не имеет права</strong> задавать вручную;</li><li>как <code>validate(...)</code> и <code>res.locals.validated</code> защищают write-side.</li></ul><h2 id="что-уже-есть">Что уже есть</h2><p>В проекте уже есть generic middleware:</p><pre><code class="language-ts">validate({ body, query, params })</code></pre><p>Оно:</p><ol><li>парсит входящие данные через Zod;</li><li>если данные невалидны — кидает controlled <code>ValidationError</code>;</li><li>если валидны — кладет результат в <code>res.locals.validated</code>.</li></ol><p>Это правило Day 4 никуда не делось. На Day 5 оно становится еще важнее, потому что речь идет уже не о чтении, а об изменении данных.</p><h2 id="почему-эта-задача-идет-раньше-реализации-handlers">Почему эта задача идет раньше реализации handlers</h2><p>Для новичка самый опасный write-side анти-паттерн выглядит так:</p><pre><code class="language-ts">await prisma.product.create({
+  data: req.body,
+});</code></pre><p>Почему это плохо:</p><ul><li>клиент начинает диктовать форму persistence-данных;</li><li>можно случайно разрешить <code>sellerId</code>, <code>deletedAt</code>, <code>createdAt</code>, <code>updatedAt</code>;</li><li>при изменении Prisma schema API тоже меняется «само собой», без явного решения;</li><li>authorization и business rules становятся хрупкими.</li></ul><p>Сначала мы фиксируем контракт. Только потом пишем сервисы и handlers.</p><h2 id="какие-endpoints-покрываем">Какие endpoints покрываем</h2><p>Day 5 требует четыре seller write endpoints:</p><ul><li><code>POST /api/v1/seller/products</code></li><li><code>PATCH /api/v1/seller/products/:id</code></li><li><code>PATCH /api/v1/seller/products/:id/stock</code></li><li><code>DELETE /api/v1/seller/products/:id</code></li></ul><p>В этой задаче нам нужно описать payload contract для первых трех. Для <code>DELETE</code> body не нужен.</p><h2 id="где-хранить-write-side-схемы">Где хранить write-side схемы</h2><p>Самый понятный вариант для этого дня — отдельный файл:</p><pre><code class="language-txt">apps/mercato-api/src/modules/products/products.write.schemas.ts</code></pre><p>Почему отдельный файл лучше, чем всё складывать в <code>products.schemas.ts</code>:</p><ul><li>read-side и write-side разделены визуально;</li><li>файл легче читать;</li><li>в Day 5 много новых схем, и не хочется смешивать catalog read contract с seller mutation contract.</li></ul><h2 id="шаг-1-опиши-params-schema">Шаг 1. Опиши params schema</h2><p>Для write endpoints с <code>:id</code> нужен один и тот же contract:</p><pre><code class="language-ts">export const sellerProductParamsSchema = z.object({
+  id: z.string().uuid(),
+});</code></pre><p>Почему UUID нужно валидировать сразу:</p><ul><li>handler не должен получать мусорные id;</li><li>Prisma не должна первой узнавать, что id был сломан;</li><li>ошибки должны быть controlled <code>422</code>, а не случайными <code>500</code>.</li></ul><h2 id="шаг-2-опиши-create-body-schema">Шаг 2. Опиши create body schema</h2><p>Для <code>POST /api/v1/seller/products</code> seller должен присылать только эти поля:</p><ul><li><code>categoryId</code></li><li><code>slug</code></li><li><code>name</code></li><li><code>description</code></li><li><code>priceCents</code></li><li><code>currency</code></li><li><code>stock</code></li></ul><p>Минимальная схема:</p><pre><code class="language-ts">export const createSellerProductBodySchema = z
+  .object({
+    categoryId: z.string().uuid(),
+    slug: z.string().trim().min(3).max(120),
+    name: z.string().trim().min(1).max(160),
+    description: z.string().trim().max(2000).nullable().optional(),
+    priceCents: z.coerce.number().int().min(0),
+    currency: z.string().trim().length(3),
+    stock: z.coerce.number().int().min(0),
+  })
+  .strict();</code></pre><p>Что здесь важно для новичка:</p><ul><li><code>z.coerce.number()</code> превращает строку из HTTP в число;</li><li><code>.int()</code> запрещает дробные значения вроде <code>19.99</code>;</li><li><code>.min(0)</code> не пускает отрицательные значения;</li><li><code>.strict()</code> запрещает лишние поля.</li></ul><h3 id="какие-поля-клиент-не-должен-присылать">Какие поля клиент не должен присылать</h3><p>Никогда не разрешай в create body:</p><ul><li><code>id</code></li><li><code>sellerId</code></li><li><code>createdAt</code></li><li><code>updatedAt</code></li><li><code>deletedAt</code></li></ul><p>Почему:</p><ul><li><code>id</code>, <code>createdAt</code>, <code>updatedAt</code> создает сервер;</li><li><code>deletedAt</code> вообще внутреннее поле soft delete;</li><li><code>sellerId</code> приходит из auth context, а не из body.</li></ul><h2 id="шаг-3-опиши-общий-patch-body-schema">Шаг 3. Опиши общий PATCH body schema</h2><p>Для <code>PATCH /api/v1/seller/products/:id</code> нам нужен <strong>partial update</strong>, то есть разрешены только те поля, которые реально можно менять через общий edit endpoint.</p><p>Для этого дня лучше **не включать <code>stock</code>** в общий PATCH. Stock будет жить в отдельном endpoint.</p><p>Ориентир:</p><pre><code class="language-ts">export const updateSellerProductBodySchema = z
+  .object({
+    categoryId: z.string().uuid().optional(),
+    slug: z.string().trim().min(3).max(120).optional(),
+    name: z.string().trim().min(1).max(160).optional(),
+    description: z.string().trim().max(2000).nullable().optional(),
+    priceCents: z.coerce.number().int().min(0).optional(),
+    currency: z.string().trim().length(3).optional(),
+  })
+  .strict()
+  .refine((value) =&gt; Object.keys(value).length &gt; 0, {
+    message: &#x27;At least one field must be provided&#x27;,
+  });</code></pre><h3 id="почему-patch-отличается-от-post">Почему PATCH отличается от POST</h3><p>В <code>POST</code> все обязательные поля должны прийти сразу.</p><p>В <code>PATCH</code> логика другая:</p><ul><li>поле пришло -&gt; можно обновить;</li><li>поле не пришло -&gt; не трогаем;</li><li>пустой body -&gt; это ошибка, потому что обновлять нечего.</li></ul><h3 id="почему-description-может-быть-null">Почему <code>description</code> может быть <code>null</code></h3><p>Это отдельная тонкость, которую новичок часто пропускает.</p><p>Если клиент прислал:</p><pre><code class="language-json">{ &quot;description&quot;: null }</code></pre><p>это означает «очистить описание».</p><p>А если поле <code>description</code> вообще не прислали, это означает «оставить как есть».</p><p>Поэтому <code>null</code> и <code>undefined</code> — не одно и то же.</p><h2 id="шаг-4-опиши-stock-patch-body-отдельно">Шаг 4. Опиши stock PATCH body отдельно</h2><p>Для <code>PATCH /api/v1/seller/products/:id/stock</code> нужен очень узкий contract:</p><pre><code class="language-ts">export const updateSellerProductStockBodySchema = z
+  .object({
+    stock: z.coerce.number().int().min(0),
+  })
+  .strict();</code></pre><p>Почему это отдельный endpoint:</p><ul><li>inventory change — отдельное бизнес-действие;</li><li>его проще логировать;</li><li>его проще тестировать;</li><li>так меньше шанс случайно разрешить изменение лишних полей.</li></ul><h2 id="шаг-5-выведи-типы-из-схем">Шаг 5. Выведи типы из схем</h2><p>В <code>products.types.ts</code> не нужно вручную переписывать те же поля второй раз. Самый простой и безопасный путь — использовать <code>z.infer</code>.</p><p>Пример:</p><pre><code class="language-ts">import type { z } from &#x27;zod&#x27;;
+import {
+  createSellerProductBodySchema,
+  sellerProductParamsSchema,
+  updateSellerProductBodySchema,
+  updateSellerProductStockBodySchema,
+} from &#x27;./products.write.schemas&#x27;;
+
+export type SellerProductParams = z.infer&lt;typeof sellerProductParamsSchema&gt;;
+export type CreateSellerProductInput = z.infer&lt;typeof createSellerProductBodySchema&gt;;
+export type UpdateSellerProductInput = z.infer&lt;typeof updateSellerProductBodySchema&gt;;
+export type UpdateSellerProductStockInput = z.infer&lt;
+  typeof updateSellerProductStockBodySchema
+&gt;;</code></pre><p>Почему это лучше ручного дублирования:</p><ul><li>schema и type не расходятся;</li><li>меняешь Zod schema — TypeScript type обновляется автоматически;</li><li>меньше шансов забыть одно поле в одном из мест.</li></ul><h2 id="шаг-6-добавь-compile-time-guard-для-builder-ов">Шаг 6. Добавь compile-time guard для builder-ов</h2><p>Это более продвинутый, но очень полезный шаг.</p><p>Идея такая: DTO мы выводим из Zod, а <strong>builder</strong>, который собирает Prisma <code>data</code>, дополнительно страхуем через <code>satisfies</code>.</p><p>Пример для create:</p><pre><code class="language-ts">const scalarData = {
+  slug: input.slug,
+  name: input.name,
+  description: input.description ?? null,
+  priceCents: input.priceCents,
+  currency: input.currency.toUpperCase(),
+  stock: input.stock,
+} satisfies Pick&lt;
+  Prisma.ProductUncheckedCreateInput,
+  &#x27;slug&#x27; | &#x27;name&#x27; | &#x27;description&#x27; | &#x27;priceCents&#x27; | &#x27;currency&#x27; | &#x27;stock&#x27;
+&gt;;</code></pre><p>Что это дает:</p><ul><li>если тип поля в Prisma schema изменится, TypeScript это подсветит;</li><li>если ты случайно попробуешь положить лишнее поле, TypeScript тоже это увидит;</li><li>при этом сам DTO остается понятным, потому что строится из Zod, а не из сложных Prisma utility types.</li></ul><blockquote><p>Если <code>satisfies</code> пока кажется сложным, это нормально. Для новичка важнее понять саму идею: transport contract и Prisma <code>data</code> должны быть явно описаны, а не вытекать друг из друга автоматически.</p></blockquote><h2 id="что-такое-res-locals-validated">Что такое <code>res.locals.validated</code></h2><p>Это объект, который заполняет middleware <code>validate(...)</code>.</p><p>Схема движения данных такая:</p><pre><code class="language-txt">HTTP request
+  ↓
+validate({ body, params })
+  ↓
+res.locals.validated
+  ↓
+handler
+  ↓
+service</code></pre><p>То есть controller/handler больше не читает сырые <code>req.body</code> и <code>req.params</code>. Он работает только с уже проверенными данными.</p><h2 id="как-это-выглядит-в-router">Как это выглядит в router</h2><p>Пример для create endpoint:</p><pre><code class="language-ts">router.post(
+  &#x27;/&#x27;,
+  validate({ body: createSellerProductBodySchema }),
+  async (req, res, next) =&gt; {
+    const input = res.locals.validated.body as CreateSellerProductInput;
+    // передать input в service
+  },
+);</code></pre><p>Пример для PATCH stock endpoint:</p><pre><code class="language-ts">router.patch(
+  &#x27;/:id/stock&#x27;,
+  validate({
+    params: sellerProductParamsSchema,
+    body: updateSellerProductStockBodySchema,
+  }),
+  async (req, res, next) =&gt; {
+    const { id } = res.locals.validated.params as SellerProductParams;
+    const { stock } =
+      res.locals.validated.body as UpdateSellerProductStockInput;
+  },
+);</code></pre><h2 id="подводные-камни">Подводные камни</h2><h3 id="ошибка-1-оставить-stock-и-в-общем-patch-и-в-stock">Ошибка 1. Оставить <code>stock</code> и в общем PATCH, и в <code>/stock</code></h3><p>Так можно сделать технически, но это размывает контракт. На Day 5 лучше выбрать одно правило и держать его последовательно: stock меняется только через <code>PATCH /:id/stock</code>.</p><h3 id="ошибка-2-дублировать-поля-и-в-schema-и-в-type-вручную">Ошибка 2. Дублировать поля и в schema, и в type вручную</h3><p>Это почти гарантированный источник рассинхронизации. Лучше <code>z.infer</code>.</p><h3 id="ошибка-3-использовать-несуществующий-helper-validaterequest">Ошибка 3. Использовать несуществующий helper <code>validateRequest(...)</code></h3><p>В этом репозитории актуальный helper называется именно <code>validate(...)</code>.</p><h2 id="как-проверить">Как проверить</h2><p>После этого шага у тебя должно быть так:</p><ul><li>create schema отклоняет лишние поля;</li><li>general PATCH schema отклоняет пустой body;</li><li>stock schema не принимает отрицательные значения;</li><li>типы для handlers выводятся из Zod схем;</li><li>handlers читают данные из <code>res.locals.validated</code>.</li></ul><h2 id="короткий-чеклист">Короткий чеклист</h2><ul><li>[ ] создан <code>products.write.schemas.ts</code></li><li>[ ] есть <code>sellerProductParamsSchema</code></li><li>[ ] есть <code>createSellerProductBodySchema</code></li><li>[ ] есть <code>updateSellerProductBodySchema</code> без <code>stock</code></li><li>[ ] есть <code>updateSellerProductStockBodySchema</code></li><li>[ ] входные типы выводятся через <code>z.infer</code></li><li>[ ] Prisma builder-ы дополнительно страхуются compile-time guard через <code>satisfies</code></li></ul>
+          <p class="footer-note">HTML-версия сгенерирована из соседнего Markdown-файла для более удобного чтения в браузере.</p>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

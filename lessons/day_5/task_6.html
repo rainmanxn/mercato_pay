@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Day 5 · Task 6 · Mercato Pay</title>
+    <link rel="stylesheet" href="lesson.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">Mercato Pay · Day 5 Lesson</p>
+        <h1>Day 5 · Task 6</h1>
+        <p class="lead">Закрыть два самых чувствительных seller mutation endpoint дня:</p>
+        <div class="meta">
+          <span>Формат: урок</span>
+          <span>Источник: task_6.md</span>
+          <span>Рядом лежит оригинальный Markdown</span>
+        </div>
+      </header>
+      <section class="layout">
+        <aside class="toc">
+          <h2>Оглавление</h2>
+          <ol><li><a href="#цель">Цель</a></li><li><a href="#почему-эти-endpoints-выделены-отдельно">Почему эти endpoints выделены отдельно</a></li><li><a href="#что-уже-должно-быть-готово">Что уже должно быть готово</a></li><li><a href="#шаг-1-реализуй-updatesellerproductstock">Шаг 1. Реализуй `updateSellerProductStock(...)`</a></li><li class="sub"><a href="#почему-здесь-no-op-тоже-полезен">Почему здесь no-op тоже полезен</a></li><li><a href="#шаг-2-подключи-patch-id-stock-в-router">Шаг 2. Подключи `PATCH /:id/stock` в router</a></li><li><a href="#шаг-3-реализуй-deletesellerproduct-как-soft-delete">Шаг 3. Реализуй `deleteSellerProduct(...)` как soft delete</a></li><li><a href="#шаг-4-выбери-response-contract-для-delete">Шаг 4. Выбери response contract для delete</a></li><li><a href="#шаг-5-добавь-audit-log-foundation">Шаг 5. Добавь audit log foundation</a></li><li><a href="#важный-нюанс-про-ручную-проверку-owner-mismatch">Важный нюанс про ручную проверку owner-mismatch</a></li><li><a href="#ручная-проверка-через-curl">Ручная проверка через `curl`</a></li><li><a href="#подводные-камни">Подводные камни</a></li><li class="sub"><a href="#ошибка-1-поставить-patch-id-раньше-patch-id-stock">Ошибка 1. Поставить `PATCH /:id` раньше `PATCH /:id/stock`</a></li><li class="sub"><a href="#ошибка-2-сделать-hard-delete">Ошибка 2. Сделать hard delete</a></li><li class="sub"><a href="#ошибка-3-логировать-mutation-без-requestid">Ошибка 3. Логировать mutation без `requestId`</a></li><li><a href="#как-проверить">Как проверить</a></li><li><a href="#короткий-чеклист">Короткий чеклист</a></li></ol>
+        </aside>
+        <article class="content">
+          <h2 id="цель">Цель</h2><p>Закрыть два самых чувствительных seller mutation endpoint дня:</p><ul><li><code>PATCH /api/v1/seller/products/:id/stock</code></li><li><code>DELETE /api/v1/seller/products/:id</code></li></ul><p>Именно здесь сходятся ownership, inventory rules, soft delete и audit logging.</p><h2 id="почему-эти-endpoints-выделены-отдельно">Почему эти endpoints выделены отдельно</h2><p>Общий PATCH редактирует карточку товара.</p><p>А вот эти две операции уже ближе к operational behavior:</p><ul><li>stock влияет на доступность товара для будущего checkout;</li><li>delete влияет на видимость товара во всем каталоге;</li><li>обе операции важно уметь расследовать по логам.</li></ul><p>Поэтому Day 5 отделяет их от общего edit endpoint.</p><h2 id="что-уже-должно-быть-готово">Что уже должно быть готово</h2><p>До Task 6 у тебя должны уже существовать:</p><ul><li><code>updateSellerProductStockBodySchema</code> из Task 2;</li><li><code>checkOwnership(...)</code> и <code>fetchCurrentProduct(...)</code> из предыдущих задач;</li><li>soft delete поле <code>deletedAt</code> и read-side filtering;</li><li><code>logger</code> из <code>apps/mercato-api/src/config/logger.ts</code>.</li></ul><h2 id="шаг-1-реализуй-updatesellerproductstock">Шаг 1. Реализуй <code>updateSellerProductStock(...)</code></h2><p>У этого метода очень узкая ответственность: поменять только <code>stock</code>.</p><p>Ориентир:</p><pre><code class="language-ts">async updateSellerProductStock(
+  productId: string,
+  sellerId: string,
+  stock: number,
+  requestId: string,
+): Promise&lt;PublicProductRecord&gt; {
+  const current = await this.fetchCurrentProduct(productId, sellerId);
+
+  if (current.stock === stock) {
+    const existing = await this.db.product.findFirst({
+      where: { id: productId, sellerId, deletedAt: null },
+      select: productPublicSelect,
+    });
+
+    if (!existing) {
+      throw new NotFoundError(&#x27;Product not found&#x27;);
+    }
+
+    return mapProductToPublicRecord(existing);
+  }
+
+  const updated = await this.db.product.update({
+    where: { id: productId },
+    data: { stock },
+    select: productPublicSelect,
+  });
+
+  logger.info(
+    {
+      event: &#x27;product.stock_updated&#x27;,
+      sellerId,
+      productId,
+      requestId,
+    },
+    &#x27;Seller product mutation&#x27;,
+  );
+
+  return mapProductToPublicRecord(updated);
+}</code></pre><h3 id="почему-здесь-no-op-тоже-полезен">Почему здесь no-op тоже полезен</h3><p>Если stock уже равен <code>7</code>, а клиент ещё раз прислал <code>{ &quot;stock&quot;: 7 }</code>, нет смысла делать новый update и лишний раз трогать <code>updatedAt</code>.</p><h2 id="шаг-2-подключи-patch-id-stock-в-router">Шаг 2. Подключи <code>PATCH /:id/stock</code> в router</h2><p>Важно: этот route должен стоять <strong>до</strong> общего <code>PATCH /:id</code>.</p><p>Почему:</p><ul><li>Express матчит routes сверху вниз;</li><li>если сначала поставить <code>/:id</code>, то путь <code>/123/stock</code> попадет не туда.</li></ul><p>Правильный порядок:</p><pre><code class="language-ts">router.patch(&#x27;/:id/stock&#x27;, ...);
+router.patch(&#x27;/:id&#x27;, ...);</code></pre><p>Сам handler:</p><pre><code class="language-ts">router.patch(
+  &#x27;/:id/stock&#x27;,
+  validate({
+    params: sellerProductParamsSchema,
+    body: updateSellerProductStockBodySchema,
+  }),
+  async (req, res, next) =&gt; {
+    try {
+      const { sellerId } = res.locals.sellerContext;
+      const { id } = res.locals.validated.params as SellerProductParams;
+      const { stock } =
+        res.locals.validated.body as UpdateSellerProductStockInput;
+
+      const product = await deps.productsService.updateSellerProductStock(
+        id,
+        sellerId,
+        stock,
+        res.locals.requestId,
+      );
+
+      res.json({
+        apiVersion: &#x27;v1&#x27;,
+        data: product,
+        error: null,
+        requestId: res.locals.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);</code></pre><h2 id="шаг-3-реализуй-deletesellerproduct-как-soft-delete">Шаг 3. Реализуй <code>deleteSellerProduct(...)</code> как soft delete</h2><p>Здесь delete не удаляет строку физически. Он только ставит <code>deletedAt</code>.</p><p>Ориентир:</p><pre><code class="language-ts">async deleteSellerProduct(
+  productId: string,
+  sellerId: string,
+  requestId: string,
+): Promise&lt;{ id: string; deletedAt: string }&gt; {
+  const product = await this.checkOwnership(productId, sellerId);
+
+  const deleted = await this.db.product.update({
+    where: { id: product.id },
+    data: { deletedAt: new Date() },
+    select: { id: true, deletedAt: true },
+  });
+
+  logger.info(
+    {
+      event: &#x27;product.deleted&#x27;,
+      sellerId,
+      productId,
+      requestId,
+    },
+    &#x27;Seller product mutation&#x27;,
+  );
+
+  return {
+    id: deleted.id,
+    deletedAt: deleted.deletedAt!.toISOString(),
+  };
+}</code></pre><h2 id="шаг-4-выбери-response-contract-для-delete">Шаг 4. Выбери response contract для delete</h2><p>Есть два рабочих варианта:</p><ol><li><code>204 No Content</code></li><li><code>200 OK</code> с данными об удалении</li></ol><p>Для текущего проекта лучше выбрать <code>200 OK</code>.</p><p>Почему:</p><ul><li>не ломается единый response envelope;</li><li>можно вернуть <code>id</code>, <code>deletedAt</code>, <code>requestId</code>;</li><li>проще проверять руками и тестами.</li></ul><p>Пример handler-а:</p><pre><code class="language-ts">router.delete(
+  &#x27;/:id&#x27;,
+  validate({ params: sellerProductParamsSchema }),
+  async (req, res, next) =&gt; {
+    try {
+      const { sellerId } = res.locals.sellerContext;
+      const { id } = res.locals.validated.params as SellerProductParams;
+
+      const result = await deps.productsService.deleteSellerProduct(
+        id,
+        sellerId,
+        res.locals.requestId,
+      );
+
+      res.json({
+        apiVersion: &#x27;v1&#x27;,
+        data: result,
+        error: null,
+        requestId: res.locals.requestId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);</code></pre><h2 id="шаг-5-добавь-audit-log-foundation">Шаг 5. Добавь audit log foundation</h2><p>На этом дне нам не нужен отдельный audit storage. Но нужен понятный structured log, который можно потом найти по <code>requestId</code>.</p><p>Минимальный формат события:</p><pre><code class="language-ts">{
+  event: &#x27;product.stock_updated&#x27; | &#x27;product.deleted&#x27;,
+  sellerId,
+  productId,
+  requestId,
+}</code></pre><p>Почему log всё-таки нужен уже сейчас:</p><ul><li>write-side без следа в логах тяжело расследовать;</li><li>это уже кусок production-grade мышления;</li><li>Day 5 прямо просит заложить foundation под audit trail.</li></ul><h2 id="важный-нюанс-про-ручную-проверку-owner-mismatch">Важный нюанс про ручную проверку owner-mismatch</h2><p>В текущем seed создается только <strong>один</strong> seller. Поэтому сценарий «чужой seller пытается обновить мой товар» руками через seed не воспроизводится сам по себе.</p><p>Для этого есть два нормальных пути:</p><ol><li>использовать интеграционные тесты из Task 7, где fixture создает seller <code>alpha</code> и seller <code>beta</code>;</li><li>вручную создать второго seller через Prisma Studio или test helper.</li></ol><p>Поэтому не пугайся, если для ручного <code>curl</code> owner-mismatch у тебя нет готового <code>OTHER_SELLER_ID</code> из коробки.</p><h2 id="ручная-проверка-через-curl">Ручная проверка через <code>curl</code></h2><p>Успешный stock update:</p><pre><code class="language-bash">curl -i -X PATCH http://localhost:3000/api/v1/seller/products/PRODUCT_ID/stock           -H &quot;Content-Type: application/json&quot;           -H &quot;x-seller-id: SELLER_ID&quot;           -d &#x27;{&quot;stock&quot;: 7}&#x27;</code></pre><p>Отрицательный stock должен дать <code>422</code>:</p><pre><code class="language-bash">curl -i -X PATCH http://localhost:3000/api/v1/seller/products/PRODUCT_ID/stock           -H &quot;Content-Type: application/json&quot;           -H &quot;x-seller-id: SELLER_ID&quot;           -d &#x27;{&quot;stock&quot;: -1}&#x27;</code></pre><p>Delete endpoint:</p><pre><code class="language-bash">curl -i -X DELETE http://localhost:3000/api/v1/seller/products/PRODUCT_ID           -H &quot;x-seller-id: SELLER_ID&quot;</code></pre><p>После delete <code>GET /api/v1/products/PRODUCT_ID</code> должен вернуть <code>404</code>.</p><h2 id="подводные-камни">Подводные камни</h2><h3 id="ошибка-1-поставить-patch-id-раньше-patch-id-stock">Ошибка 1. Поставить <code>PATCH /:id</code> раньше <code>PATCH /:id/stock</code></h3><p>Тогда route matching сломается.</p><h3 id="ошибка-2-сделать-hard-delete">Ошибка 2. Сделать hard delete</h3><p>Это нарушает цель Day 5 и ломает последующие ожидания про soft delete.</p><h3 id="ошибка-3-логировать-mutation-без-requestid">Ошибка 3. Логировать mutation без <code>requestId</code></h3><p>Тогда связь между HTTP-запросом и write-side событием теряется.</p><h2 id="как-проверить">Как проверить</h2><p>После этого шага:</p><ul><li><code>PATCH /:id/stock</code> принимает только <code>{ stock }</code>;</li><li>отрицательный stock режется на validation boundary;</li><li><code>DELETE /:id</code> ставит <code>deletedAt</code>, а не удаляет строку;</li><li>после delete товар исчезает из read endpoints;</li><li>logs содержат <code>event</code>, <code>sellerId</code>, <code>productId</code>, <code>requestId</code>.</li></ul><h2 id="короткий-чеклист">Короткий чеклист</h2><ul><li>[ ] реализован <code>updateSellerProductStock(...)</code></li><li>[ ] <code>PATCH /:id/stock</code> стоит в router раньше <code>PATCH /:id</code></li><li>[ ] реализован <code>deleteSellerProduct(...)</code> как soft delete</li><li>[ ] delete endpoint возвращает <code>200</code> с envelope</li><li>[ ] write-side мутации логируются через <code>logger.info(...)</code></li><li>[ ] read-after-delete behavior проверен вручную или тестами</li></ul>
+          <p class="footer-note">HTML-версия сгенерирована из соседнего Markdown-файла для более удобного чтения в браузере.</p>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>
